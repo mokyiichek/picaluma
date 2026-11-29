@@ -292,7 +292,7 @@ export default function OptionsDialog() {
                 </select>
               </label>
               <p className="muted">
-                HEIC, AVIF and movies use your computer's own codecs. On Windows, install the free HEIF and AV1 extensions from the
+                AVIF pictures and movies use your computer's own codecs. On Windows, install the free AV1 Video Extension from the
                 Microsoft Store if their thumbnails stay blank.
               </p>
             </fieldset>

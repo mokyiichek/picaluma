@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.60 — 2026-11-29
+
+- Properties: a picture with a GPS position shows a small map of where it was taken, under the GPS details. Click the map (or the coordinates) to open the place in Google Maps.
+- Import: Esc goes back to the library.
+- Options › File Types: the note no longer says HEIC needs a Windows extension (Picaluma reads HEIC itself); only AVIF and movies use the system's codecs.
+
 ## 0.7.59 — 2026-11-28
 
 - People, Places, Tags and Properties at the bottom right are now separate buttons with the standard space between them.

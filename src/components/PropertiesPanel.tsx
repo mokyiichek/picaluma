@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, Photo } from "../api";
 import { useThumbImage } from "../editedThumbs";
 import { fmtBytes, fmtDateTime } from "../format";
@@ -54,6 +57,74 @@ function useExifRows(photo: Photo | null): [string, string][] {
 }
 
 const DATE_ROWS = ["Camera Date", "Digitized Date", "Modified Date"];
+/** The GPS fields (scanner.rs property_rows): the map goes after the last of them. */
+const GPS_ROWS = new Set(["Latitude", "Longitude", "Altitude", "GPS Date", "GPS Time", "Image Direction", "GPS Speed", "Map Datum", "GPS Version"]);
+
+/** Where the picture was taken (latitude, longitude), when it has a GPS position. */
+function useGps(photo: Photo | null): [number, number] | null {
+  const [pos, setPos] = useState<{ id: number; at: [number, number] | null } | null>(null);
+  useEffect(() => {
+    if (!photo) return;
+    let live = true;
+    api
+      .places([photo.id])
+      .then((list) => live && setPos({ id: photo.id, at: list.length ? [list[0][1], list[0][2]] : null }))
+      .catch(() => live && setPos({ id: photo.id, at: null }));
+    return () => {
+      live = false;
+    };
+  }, [photo]);
+  return photo && pos && pos.id === photo.id ? pos.at : null;
+}
+
+/** A small map of where the picture was taken; clicking it opens the place in Google Maps. */
+function GpsMap({ lat, lon }: { lat: number; lon: number }) {
+  const host = useRef<HTMLDivElement>(null);
+  const map = useRef<{ m: L.Map; pin: L.CircleMarker } | null>(null);
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    const m = L.map(host.current!, {
+      zoomControl: false,
+      attributionControl: false,
+      dragging: false,
+      scrollWheelZoom: false,
+      doubleClickZoom: false,
+      boxZoom: false,
+      keyboard: false,
+      touchZoom: false,
+    });
+    const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(m);
+    let failed = 0;
+    tiles.on("tileerror", () => ++failed > 3 && setOffline(true));
+    tiles.on("tileload", () => setOffline(false));
+    const pin = L.circleMarker([0, 0], { radius: 7, color: "#fff", weight: 2, fillColor: "#e2241b", fillOpacity: 1 }).addTo(m);
+    map.current = { m, pin };
+    const ro = new ResizeObserver(() => m.invalidateSize());
+    ro.observe(host.current!);
+    return () => {
+      ro.disconnect();
+      m.remove();
+      map.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    map.current?.pin.setLatLng([lat, lon]);
+    map.current?.m.setView([lat, lon], 14, { animate: false });
+  }, [lat, lon]);
+  const url = `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lon.toFixed(6)}`;
+  return (
+    <div className="prop gps-map">
+      <div className="k">Map</div>
+      <button className="gps-map-box" title={"Open in Google Maps\nThe place this picture was taken, in your web browser"} onClick={() => void openUrl(url)}>
+        <div ref={host} className="gps-map-tiles" />
+        {offline && <span className="gps-map-offline">The map needs an internet connection.</span>}
+      </button>
+      <button className="gps-map-link" onClick={() => void openUrl(url)}>
+        {lat.toFixed(5)}, {lon.toFixed(5)} · Open in Google Maps ↗
+      </button>
+    </div>
+  );
+}
 
 export default function PropertiesPanel() {
   const toggleProps = useStore((s) => s.toggleProps);
@@ -62,6 +133,9 @@ export default function PropertiesPanel() {
   const exif = useExifRows(photo);
   // File Date follows the camera's dates, as in Picasa.
   const dateAt = exif.reduce((at, [k], i) => (DATE_ROWS.includes(k) ? i + 1 : at), 0);
+  const gps = useGps(photo);
+  const gpsAt = exif.reduce((at, [k], i) => (i >= dateAt && GPS_ROWS.has(k) ? i : at), -1);
+  const mapEl = gps ? <GpsMap key="gps-map" lat={gps[0]} lon={gps[1]} /> : null;
 
   return (
     <div className="props">
@@ -87,9 +161,13 @@ export default function PropertiesPanel() {
             ))}
             <Prop k="File Date" v={fmtDateTime(photo.mtime)} />
             {exif.slice(dateAt).map(([k, v], i) => (
-              <Prop key={i + k} k={k} v={v} />
+              <Fragment key={i + k}>
+                <Prop k={k} v={v} />
+                {dateAt + i === gpsAt && mapEl}
+              </Fragment>
             ))}
             {photo.caption && <Prop k="Caption" v={photo.caption} />}
+            {gpsAt < 0 && mapEl}
           </div>
         </>
       ) : (

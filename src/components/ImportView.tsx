@@ -70,6 +70,21 @@ export default function ImportView() {
     };
   }, [isOpen, src]);
 
+  // Esc goes back to the library (not while copying, or while a dialog or menu is in front).
+  const copying = progress != null;
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || copying) return;
+      if (document.querySelector(".modal-back, .modal, .menu-drop")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [isOpen, copying]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const dupes = useMemo(() => items?.filter((i) => i.duplicate).length ?? 0, [items]);
   if (!isOpen) return null;
 
