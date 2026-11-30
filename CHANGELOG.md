@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.61 — 2026-11-30
+
+- Word, Excel and PowerPoint files (.docx, .xlsx, .pptx) now show in folders with a thumbnail of the first page, sheet or slide, and open in Picaluma's own viewer — Office isn't needed. Turn pages, sheets and slides with the page bar, Page Up / Page Down or the list on the left; zoom like PDFs. Switch them on or off in Options › File Types. (Older .doc / .xls / .ppt files aren't read.)
+- New documents filter next to the movie filter: show only PDFs, Word, Excel or PowerPoint files, or all documents.
+- Search: "word", "excel", "powerpoint" or "documents" finds those files.
+- Properties: Office files list their pages or sheets, slides, title and author.
+- Properties: the thumbnail no longer goes missing after a file whose thumbnail couldn't be shown.
+
 ## 0.7.60 — 2026-11-29
 
 - Properties: a picture with a GPS position shows a small map of where it was taken, under the GPS details. Click the map (or the coordinates) to open the place in Google Maps.

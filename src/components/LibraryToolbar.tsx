@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, TagCount } from "../api";
 import { mod } from "../platform";
-import { DATE_STEPS, FolderSort, useStore } from "../store";
-import { CalendarIcon, ClearIcon, ImportIcon, ListFlatIcon, ListTreeIcon, MovieIcon, PersonIcon, PinIcon, SearchIcon, StarIcon, TagIcon } from "./Icons";
+import { DATE_STEPS, DocFilter, FolderSort, useStore } from "../store";
+import { CalendarIcon, ClearIcon, DocIcon, ImportIcon, ListFlatIcon, ListTreeIcon, MovieIcon, PersonIcon, PinIcon, SearchIcon, StarIcon, TagIcon } from "./Icons";
 
 const SORTS: [FolderSort, string][] = [
   ["created", "Sort by Date"],
@@ -17,6 +17,53 @@ const PEOPLE_SORTS: ["name" | "amount" | "top", string][] = [
 ];
 
 /** The ▾ next to the view buttons: Picasa's folder sort order. */
+const DOC_FILTERS: [DocFilter, string][] = [
+  ["all", "All documents"],
+  ["pdf", "PDF"],
+  ["word", "Word documents"],
+  ["excel", "Excel spreadsheets"],
+  ["slides", "PowerPoint presentations"],
+];
+
+/** Filters › documents: a button with a menu of the kinds. */
+function DocFilterMenu() {
+  const [open, setOpen] = useState(false);
+  const filter = useStore((s) => s.docFilter);
+  const setFilter = useStore((s) => s.setDocFilter);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [open]);
+  const label = DOC_FILTERS.find(([id]) => id === filter)?.[1];
+  return (
+    <span ref={ref} style={{ position: "relative", display: "flex" }}>
+      <button
+        className={`tbtn icon${filter || open ? " pressed" : ""}`}
+        title={label ? `Showing only: ${label}` : "Show only documents (PDF, Word, Excel, PowerPoint)"}
+        onClick={() => setOpen(!open)}
+      >
+        <DocIcon />
+      </button>
+      {open && (
+        <div className="menu-drop sort-menu">
+          {DOC_FILTERS.map(([id, text]) => (
+            <div key={id} className={`menu-item${filter === id ? " checked" : ""}`} onMouseDown={() => (setFilter(id), setOpen(false))}>
+              {text}
+            </div>
+          ))}
+          <div className="menu-sep" />
+          <div className={`menu-item${filter ? "" : " disabled"}`} onMouseDown={() => filter && (setFilter(null), setOpen(false))}>
+            Show everything
+          </div>
+        </div>
+      )}
+    </span>
+  );
+}
+
 function SortMenu() {
   const [open, setOpen] = useState(false);
   const sort = useStore((s) => s.folderSort);
@@ -160,6 +207,7 @@ export default function LibraryToolbar() {
           <button className={`tbtn icon${videoOnly ? " pressed" : ""}`} title="Show only movies" onClick={() => setVideoOnly(!videoOnly)}>
             <MovieIcon />
           </button>
+          <DocFilterMenu />
           <button className={`tbtn icon${geoOnly ? " pressed" : ""}`} title="Show only geotagged photos" onClick={() => setGeoOnly(!geoOnly)}>
             <PinIcon />
           </button>

@@ -10,7 +10,18 @@ import { CloseIcon } from "./Icons";
 
 function PropsThumb({ id }: { id: number }) {
   const { src, style } = useThumbImage(id);
-  return <img src={src} style={style} alt="" draggable={false} onError={(e) => (e.currentTarget.style.visibility = "hidden")} />;
+  // A new element for each picture: one that failed to load must not hide the next.
+  return (
+    <img
+      key={`${id}:${src}`}
+      src={src}
+      style={style}
+      alt=""
+      draggable={false}
+      onLoad={(e) => (e.currentTarget.style.visibility = "")}
+      onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+    />
+  );
 }
 
 export function usePhoto(id: number | null): Photo | null {

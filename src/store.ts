@@ -126,6 +126,8 @@ interface State {
   geoOnly: boolean;
   /** Filters › movies: only movies. */
   videoOnly: boolean;
+  /** Filters › documents: only documents, or one kind of them. */
+  docFilter: DocFilter | null;
   /** Filters date slider: index into DATE_STEPS (0 = show all) and the matching photos. */
   dateStep: number;
   dateFilter: { ids: Set<number>; exclude: boolean } | null;
@@ -248,6 +250,7 @@ interface State {
   clearSearch: () => void;
   setStarredOnly: (on: boolean) => void;
   setVideoOnly: (on: boolean) => void;
+  setDocFilter: (f: DocFilter | null) => void;
   setDateStep: (step: number) => Promise<void>;
   setGeoOnly: (on: boolean) => void;
   setFolderView: (v: "flat" | "tree") => void;
@@ -291,6 +294,15 @@ let editWrites: Promise<unknown> = Promise.resolve();
 export const editsSaved = () => editWrites;
 /** Edits that Save or Undo Save just changed in the database. */
 export const noteSavedEdits = (id: number, list: Edit[]) => recentEdits.set(id, { list, savedAt: ++clock });
+
+export type DocFilter = "all" | "pdf" | "word" | "excel" | "slides";
+
+/** A file the documents filter shows. */
+function isDocShown(s: { pdfs: Set<number>; office: Map<number, number> }, f: DocFilter, id: number): boolean {
+  if (f === "pdf") return s.pdfs.has(id);
+  if (f === "all") return s.pdfs.has(id) || s.office.has(id);
+  return s.office.get(id) === (f === "word" ? 0 : f === "excel" ? 1 : 2);
+}
 
 /** A picture (not a movie, PDF or Office file): something that can be edited, printed or shown in a slideshow. */
 export function isPicture(s: { videos: Set<number>; pdfs: Set<number>; office: Map<number, number> }, id: number): boolean {
@@ -346,6 +358,7 @@ export const useStore = create<State>((set, get) => ({
   starredOnly: false,
   geoOnly: false,
   videoOnly: false,
+  docFilter: null,
   dateStep: 0,
   dateFilter: null,
   folderView: localStorageGet("folderView") === "tree" ? "tree" : "flat",
@@ -727,7 +740,9 @@ export const useStore = create<State>((set, get) => ({
 
   setStarredOnly: (starredOnly) => set({ starredOnly }),
   setGeoOnly: (geoOnly) => set({ geoOnly }),
-  setVideoOnly: (videoOnly) => set({ videoOnly }),
+  // Movies and documents: one or the other (both together would show nothing).
+  setVideoOnly: (videoOnly) => set(videoOnly ? { videoOnly, docFilter: null } : { videoOnly }),
+  setDocFilter: (docFilter) => set(docFilter ? { docFilter, videoOnly: false } : { docFilter }),
   setDateStep: async (dateStep) => {
     set({ dateStep });
     if (!dateStep) return set({ dateFilter: null });
@@ -898,7 +913,7 @@ export function selectAlbum(s: State): Album | undefined {
 // Memoised: folders + photos after applying search and the starred filter.
 let visCache: { key: unknown[]; value: VisibleFolder[] } | null = null;
 export function selectVisible(s: State): VisibleFolder[] {
-  const key = [s.snapshot, s.search, s.starredOnly, s.starredOnly ? s.starred : null, s.albumView, s.personView, s.projectView, s.geoOnly, s.videoOnly, s.facesOnly, s.recentOnly, s.showHidden, s.hidden, s.dateFilter, s.folderView, s.folderSort, s.sortReverse, s.dupIds];
+  const key = [s.snapshot, s.search, s.starredOnly, s.starredOnly ? s.starred : null, s.albumView, s.personView, s.projectView, s.geoOnly, s.videoOnly, s.docFilter, s.facesOnly, s.recentOnly, s.showHidden, s.hidden, s.dateFilter, s.folderView, s.folderSort, s.sortReverse, s.dupIds];
   if (visCache && visCache.key.every((k, i) => k === key[i])) return visCache.value;
   const album = selectAlbum(s);
   const person = selectPerson(s);
@@ -911,7 +926,7 @@ export function selectVisible(s: State): VisibleFolder[] {
     let photos = folder.photos;
     const df = s.dateFilter;
     const hide = !s.showHidden && s.hidden.size > 0;
-    if (ids || dups || s.starredOnly || s.geoOnly || s.videoOnly || s.facesOnly || s.recentOnly || hide || df) {
+    if (ids || dups || s.starredOnly || s.geoOnly || s.videoOnly || s.docFilter || s.facesOnly || s.recentOnly || hide || df) {
       photos = photos.filter(
         (p) =>
           (!ids || ids.has(p)) &&
@@ -919,6 +934,7 @@ export function selectVisible(s: State): VisibleFolder[] {
           (!s.starredOnly || s.starred.has(p)) &&
           (!s.geoOnly || s.geotagged.has(p)) &&
           (!s.videoOnly || s.videos.has(p)) &&
+          (!s.docFilter || isDocShown(s, s.docFilter, p)) &&
           (!s.facesOnly || s.faced.has(p)) &&
           (!s.recentOnly || s.recent.has(p)) &&
           (!hide || !s.hidden.has(p)) &&

@@ -900,6 +900,10 @@ fn read_word(z: &mut Zip) -> Result<WordPage, String> {
           None
         };
         let center = ppr.and_then(|p| kid(p, "jc")).and_then(|j| attr(j, "val")) == Some("center");
+        // Lists: a bullet in front (numbered lists aren't counted in the preview).
+        if !text.is_empty() && (ppr.and_then(|p| kid(p, "numPr")).is_some() || style.contains("list")) {
+          text.insert_str(0, "\u{2022}  ");
+        }
         blocks.push(Block::Para { text, size: size.or(heading).unwrap_or(11.0), bold: bold || heading.is_some(), center });
       }
       "tbl" => {
@@ -1327,6 +1331,9 @@ fn draw_sheet(z: &mut Zip) -> Result<Vec<u8>, String> {
   Ok(c.finish())
 }
 
+/// A line of slide text: its letters, size, bold, colour, alignment and indent.
+type TextLine = (Vec<u8>, f32, bool, (f32, f32, f32), String, f32);
+
 fn draw_slide(z: &mut Zip) -> Result<Vec<u8>, String> {
   let deck = read_slides(z, 1)?;
   let slide = deck.slides.into_iter().next().unwrap_or_default();
@@ -1365,7 +1372,7 @@ fn draw_slide(z: &mut Zip) -> Result<Vec<u8>, String> {
     }
     // Lines of the text box, then placed by its anchor.
     let inset = 7.0;
-    let mut lines: Vec<(Vec<u8>, f32, bool, (f32, f32, f32), String, f32)> = Vec::new();
+    let mut lines: Vec<TextLine> = Vec::new();
     for p in &s.paras {
       let size = p.runs.iter().map(|r| r.size).fold(0.0, f32::max).max(6.0);
       let bold = p.runs.first().is_some_and(|r| r.bold);

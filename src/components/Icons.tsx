@@ -266,6 +266,18 @@ export const ZoomIcon = (p: P) =>
   );
 
 /** The date filter: a small calendar page. */
+/** A page with a folded corner: documents (PDF, Word, Excel, PowerPoint). */
+export const DocIcon = (p: P) =>
+  svg(
+    p.size ?? 16,
+    <>
+      <path d="M6 2.5h8.5L19 7v14.5H6z" fill="#fff" stroke="#5a6f86" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M14.5 2.5V7H19" fill="#dfe7ef" stroke="#5a6f86" strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M8.5 11h8M8.5 14h8M8.5 17h5.5" stroke="#4a7fb0" strokeWidth="1.5" strokeLinecap="round" />
+    </>,
+    p,
+  );
+
 export const CalendarIcon = (p: P) =>
   svg(
     p.size ?? 16,
