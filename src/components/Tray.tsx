@@ -58,7 +58,7 @@ export default function Tray() {
       : folderPhotos.length
         ? `${kind} Selected - ${plural(folderPhotos.length, "photo")}`
         : "";
-  // Movies and PDFs don't rotate: Rotate is greyed out when only those are in the tray.
+  // Movies and documents (PDF, Office) don't rotate: Rotate is greyed out when only those are in the tray.
   const canRotate = useStore((s) => ids.some((id) => isPicture(s, id)));
   const canHold = [...selected].some((id) => !heldSet.has(id));
 

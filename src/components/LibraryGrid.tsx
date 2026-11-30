@@ -42,6 +42,8 @@ function moveGrid(el: HTMLElement, top: number, why: string) {
 
 /** Thumbnails that have already decoded once; remounts show them instantly without a placeholder. */
 const loadedThumbs = new Set<number>();
+/** Corner labels of Word, Excel and PowerPoint files. */
+const OFFICE_BADGE = ["DOC", "XLS", "PPT"];
 /** A picture's rotation from its edits (0, 90, 180 or 270). */
 function rotationOf(edits: { op: string; v?: number }[] | undefined): number {
   let r = 0;
@@ -542,6 +544,7 @@ const Thumb = memo(function Thumb({ id, x, y, w, h, ordered }: { id: number; x: 
   const geo = useStore((s) => s.geotagged.has(id));
   const video = useStore((s) => s.videos.has(id));
   const pdf = useStore((s) => s.pdfs.has(id));
+  const office = useStore((s) => s.office.get(id));
   const hidden = useStore((s) => s.hidden.has(id));
   const caption = useThumbCaption(id);
   const clickPhoto = useStore((s) => s.clickPhoto);
@@ -657,9 +660,9 @@ const Thumb = memo(function Thumb({ id, x, y, w, h, ordered }: { id: number; x: 
           </svg>
         </span>
       )}
-      {pdf && (
-        <span className="pdf-badge" style={corner ? { right: corner.x, top: corner.y } : undefined}>
-          PDF
+      {(pdf || office != null) && (
+        <span className={`pdf-badge${office != null ? ` office-${office}` : ""}`} style={corner ? { right: corner.x, top: corner.y } : undefined}>
+          {office != null ? OFFICE_BADGE[office] : "PDF"}
         </span>
       )}
       {caption && (

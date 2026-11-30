@@ -24,7 +24,7 @@ export function emailPhotos(ids: number[]) {
 export function printPhotos(ids: number[], layout?: "index" | "poster") {
   const s = useStore.getState();
   const pictures = ids.filter((id) => isPicture(s, id));
-  if (!pictures.length) return void notify("Movies and PDFs can't be printed here. Select some pictures to print.");
+  if (!pictures.length) return void notify("Movies and documents can't be printed here. Select some pictures to print.");
   s.setPrint({ ids: pictures, layout });
 }
 

@@ -3901,6 +3901,15 @@ body.dragging-photos.copy-drag * {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   pointer-events: none;
 }
+.cell .pdf-badge.office-0 {
+  background: #2b5ea8;
+}
+.cell .pdf-badge.office-1 {
+  background: #1f7a45;
+}
+.cell .pdf-badge.office-2 {
+  background: #c4501f;
+}
 .pdf-panel {
   flex: none;
 }
@@ -4002,6 +4011,150 @@ body.dragging-photos.copy-drag * {
   text-align: center;
   border: 1px solid #9fa9b4;
   border-radius: 2px;
+}
+
+/* ---------- Word, Excel and PowerPoint ---------- */
+.pdf-page {
+  overflow: hidden;
+}
+.office-scaled {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.office-word-host {
+  position: fixed;
+  left: -100000px;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.office-word section.docx {
+  margin: 0;
+  background: #fff;
+}
+.office-note {
+  font-size: 11px;
+}
+.office-thumb {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  background: #fff;
+  border: 2px solid transparent;
+  box-shadow: 1px 1px 3px rgba(0, 0, 0, 0.35);
+  box-sizing: content-box;
+}
+.pdf-thumb:hover .office-thumb {
+  border-color: #b9d3ec;
+}
+.pdf-thumb.cur .office-thumb {
+  border-color: var(--sel-ring);
+}
+.office-names {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+}
+.office-name {
+  flex: none;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 2px;
+  background: none;
+  text-align: left;
+  font-size: 12px;
+  color: #333;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.office-name:hover {
+  background: #e3edf7;
+}
+.office-name.cur {
+  background: #cfe1f3;
+  color: #1d5c96;
+  font-weight: 600;
+}
+.office-sheet {
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: #fff;
+  color: #000;
+  font-size: 14.5px;
+  line-height: 1.2;
+}
+.office-sheet th {
+  padding: 0 2px;
+  border: 1px solid #c9c9c9;
+  background: #efefef;
+  color: #555;
+  font-size: 12px;
+  font-weight: 400;
+  text-align: center;
+  overflow: hidden;
+}
+.office-sheet th.corner {
+  background: #e4e4e4;
+}
+.office-sheet td {
+  padding: 0 3px;
+  border: 1px solid #e1e1e1;
+  white-space: nowrap;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+.office-sheet td.spill {
+  overflow: visible;
+}
+.office-sheet td.num {
+  text-align: right;
+}
+.office-slide {
+  position: relative;
+  overflow: hidden;
+  color: #000;
+  background-size: cover;
+  background-position: center;
+}
+.office-shape {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+.office-shape img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+.office-text {
+  position: relative;
+  padding: 4.8px 9.6px;
+  line-height: 1.2;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.office-text p {
+  margin: 0;
+}
+.office-slide-table {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-collapse: collapse;
+  font-size: 18px;
+}
+.office-slide-table td {
+  padding: 4px 8px;
+  border: 1px solid #8a8a8a;
+  vertical-align: top;
 }
 
 /* Properties: a small map of where the picture was taken (click: Google Maps). */

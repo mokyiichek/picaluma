@@ -14,6 +14,7 @@ import { editHistory, editorPending, editorUndoDelete } from "../undo";
 import { ArrowIcon, BackIcon, BrushIcon, FixIcon, PlayIcon, SaveIcon, SunIcon, WrenchIcon } from "./Icons";
 import { usePhoto } from "./PropertiesPanel";
 import PdfEditor from "./PdfView";
+import OfficeEditor from "./OfficeView";
 import { usePhotoFaces } from "./PeoplePanel";
 import { askText, notify } from "../dialogs";
 import { menuOwnsShortcut } from "../nativeMenu";
@@ -230,6 +231,7 @@ export default function EditView({ active }: { active: boolean }) {
   const stack = useEditStack(id);
   const isVideo = useStore((s) => id != null && s.videos.has(id));
   const isPdf = useStore((s) => id != null && s.pdfs.has(id));
+  const officeKind = useStore((s) => (id != null ? s.office.get(id) : undefined));
 
   useEffect(() => {
     if (!active) return;
@@ -268,6 +270,7 @@ export default function EditView({ active }: { active: boolean }) {
   editorPending.effect = tool?.kind === "effect" && id != null && toolPic.current === id ? { id, edit: tool.edit } : null;
 
   if (id == null) return null;
+  if (officeKind != null) return <OfficeEditor id={id} kind={officeKind as 0 | 1 | 2} photo={photo} active={active} caption={<CaptionBar photo={photo} />} onBack={backToLibrary} />;
   if (isPdf) return <PdfEditor id={id} photo={photo} active={active} caption={<CaptionBar photo={photo} />} onBack={backToLibrary} />;
   if (isVideo) {
     return (

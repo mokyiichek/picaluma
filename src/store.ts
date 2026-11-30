@@ -64,6 +64,8 @@ interface State {
   videos: Set<number>;
   /** PDF documents (opened in the page viewer; not edited, printed or shown in slideshows). */
   pdfs: Set<number>;
+  /** Word (0), Excel (1) and PowerPoint (2) files, opened in the document viewer. */
+  office: Map<number, number>;
   /** Photos with faces (Faces filter). */
   faced: Set<number>;
   /** Picture › Hide, and View › Hidden Pictures. */
@@ -290,9 +292,9 @@ export const editsSaved = () => editWrites;
 /** Edits that Save or Undo Save just changed in the database. */
 export const noteSavedEdits = (id: number, list: Edit[]) => recentEdits.set(id, { list, savedAt: ++clock });
 
-/** A picture (not a movie or a PDF): something that can be edited, printed or shown in a slideshow. */
-export function isPicture(s: { videos: Set<number>; pdfs: Set<number> }, id: number): boolean {
-  return !s.videos.has(id) && !s.pdfs.has(id);
+/** A picture (not a movie, PDF or Office file): something that can be edited, printed or shown in a slideshow. */
+export function isPicture(s: { videos: Set<number>; pdfs: Set<number>; office: Map<number, number> }, id: number): boolean {
+  return !s.videos.has(id) && !s.pdfs.has(id) && !s.office.has(id);
 }
 
 export const useStore = create<State>((set, get) => ({
@@ -303,6 +305,7 @@ export const useStore = create<State>((set, get) => ({
   geotagged: new Set(),
   videos: new Set(),
   pdfs: new Set(),
+  office: new Map(),
   faced: new Set(),
   hidden: new Set(),
   showHidden: false,
@@ -443,6 +446,7 @@ export const useStore = create<State>((set, get) => ({
       geotagged: new Set(snapshot.geotagged),
       videos: new Set(snapshot.videos ?? []),
       pdfs: new Set(snapshot.pdfs ?? []),
+      office: new Map(snapshot.office ?? []),
       faced: new Set(snapshot.faced ?? []),
       hidden: new Set(snapshot.hidden ?? []),
       recent: new Set(snapshot.recent ?? []),
@@ -771,7 +775,7 @@ export const useStore = create<State>((set, get) => ({
     // Slideshows show pictures only; movies and PDFs are skipped.
     const s0 = get();
     const start = photos[index];
-    let pics = s0.videos.size || s0.pdfs.size ? photos.filter((p) => isPicture(s0, p)) : photos;
+    let pics = s0.videos.size || s0.pdfs.size || s0.office.size ? photos.filter((p) => isPicture(s0, p)) : photos;
     // Options › Slideshow › Shuffle: random order, starting with the picture you chose.
     if (loadSlideshowOpts().shuffle && pics.length > 2) {
       const rest = pics.filter((p) => p !== start);

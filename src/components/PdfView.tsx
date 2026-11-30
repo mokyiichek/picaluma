@@ -17,14 +17,18 @@ const PAD = 28;
 const MAX_ZOOM = 8;
 const THUMB_EDGE = 220;
 /** Screen pixels per PDF point at actual size (96 per inch). */
-const PT = 96 / 72;
+export const PT = 96 / 72;
+const pagePx = ([w, h]: [number, number]): [number, number] => [w * PT, h * PT];
 
-const fmtBytes = (n: number) =>
+export const fmtBytes = (n: number) =>
   n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(2)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 
 /** The page sizes of a PDF (points), or "failed". */
 function usePdfPages(id: number) {
-  const [pages, setPages] = useState<{ id: number; sizes: [number, number][] | "failed" } | null>(null);
+  const [pages, setPages] = useState<{
+    id: number;
+    sizes: [number, number][] | "failed";
+  } | null>(null);
   useEffect(() => {
     let live = true;
     api
@@ -57,19 +61,35 @@ export default function PdfEditor({ id, photo, active, caption, onBack }: { id: 
     <>
       <PdfPanel id={id} photo={photo} count={count} page={n} goPage={goPage} />
       <div className="edit-center">
-        <PdfStage id={id} sizes={sizes} page={n} dir={page.id === id ? page.dir : 0} goPage={goPage} active={active} onBack={onBack} />
+        <PagedStage
+          id={id}
+          count={count}
+          page={n}
+          dir={page.id === id ? page.dir : 0}
+          goPage={goPage}
+          active={active}
+          onBack={onBack}
+          size={Array.isArray(sizes) ? pagePx(sizes[n] ?? sizes[0]) : null}
+          failed={sizes === "failed" ? "This PDF can't be shown inside Picaluma (it may be password-protected or damaged)." : null}
+          render={(dw, dh) => <PdfPageImage id={id} page={n} dw={dw} dh={dh} />}
+        />
         {caption}
       </div>
     </>
   );
 }
 
-type GoPage = (to: number | ((cur: number) => number)) => void;
+export type GoPage = (to: number | ((cur: number) => number)) => void;
 
 /** Left panel: the file, and every page as a thumbnail to jump to. */
 function PdfPanel({ id, photo, count, page, goPage }: { id: number; photo: Photo | null; count: number; page: number; goPage: GoPage }) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const v = useVirtualizer({ count, getScrollElement: () => scrollRef.current, estimateSize: () => 178, overscan: 4 });
+  const v = useVirtualizer({
+    count,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 178,
+    overscan: 4,
+  });
   useEffect(() => {
     if (count) v.scrollToIndex(page, { align: "auto" });
   }, [page, count]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -112,22 +132,72 @@ function PdfPanel({ id, photo, count, page, goPage }: { id: number; photo: Photo
   );
 }
 
-function PdfStage({
+/** A PDF page: a small drawing at once, then one as sharp as the page is shown. */
+function PdfPageImage({ id, page, dw, dh }: { id: number; page: number; dw: number; dh: number }) {
+  // Sharp at any zoom: the page is drawn again at the size it's shown, in steps, up to the limit.
+  const dpr = window.devicePixelRatio || 1;
+  const edge = Math.min(6000, Math.max(512, Math.ceil((Math.max(dw, dh) * dpr) / 512) * 512));
+  const [sharp, setSharp] = useState<string | null>(null);
+  const want = pdfPageUrl(id, page, edge);
+  useEffect(() => {
+    let live = true;
+    const img = new Image();
+    img.onload = () => live && setSharp(want);
+    img.src = want;
+    return () => {
+      live = false;
+    };
+  }, [want]);
+  // The last sharp drawing of this page stays up while a bigger one is drawn.
+  const lastSharp = useRef<string | null>(null);
+  const samePage = (u: string | null) => !!u && u.split("&edge=")[0] === want.split("&edge=")[0];
+  if (samePage(sharp)) lastSharp.current = sharp;
+  else if (!samePage(lastSharp.current)) lastSharp.current = null;
+  const shown = lastSharp.current;
+  return (
+    <>
+      <img className="pdf-low" src={pdfPageUrl(id, page, THUMB_EDGE * 2)} alt="" draggable={false} />
+      {shown && <img className="pdf-sharp" src={shown} alt="" draggable={false} />}
+    </>
+  );
+}
+
+/**
+ * The page viewer shared by PDFs and Office files: one page (sheet, slide) at a time, fitted to
+ * the view (or at actual size), zoomed with the tray's slider, keys and Ctrl+wheel, and dragged
+ * around when it doesn't fit. `size` is the page at actual size in CSS pixels; `render` draws it
+ * at `dw` × `dh`.
+ */
+export function PagedStage({
   id,
-  sizes,
+  count,
   page,
   dir,
   goPage,
   active,
   onBack,
+  size,
+  fitSize,
+  actualFit,
+  failed,
+  label = "Page",
+  render,
 }: {
   id: number;
-  sizes: [number, number][] | "failed" | null;
+  count: number;
   page: number;
   dir: number;
   goPage: GoPage;
   active: boolean;
   onBack: () => void;
+  size: [number, number] | null;
+  /** The size fitted to the view, when not the whole page (a Word page longer than its paper). */
+  fitSize?: [number, number] | null;
+  /** Shown at actual size, not fitted (spreadsheets). */
+  actualFit?: boolean;
+  failed: ReactNode | null;
+  label?: string;
+  render: (dw: number, dh: number) => ReactNode;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -145,37 +215,18 @@ function PdfStage({
     return () => ro.disconnect();
   }, [measure]);
 
-  const size = Array.isArray(sizes) ? sizes[page] ?? sizes[0] : null;
   const zStore = useStore((s) => s.editZoom);
   const z = Math.min(MAX_ZOOM, Math.max(1, zStore));
-  const fit = size && view.w ? Math.max(0.01, Math.min((view.w - PAD) / size[0], (view.h - PAD) / size[1])) : 0;
+  const fs = fitSize ?? size;
+  const fit = fs && view.w ? (actualFit ? 1 : Math.max(0.01, Math.min((view.w - PAD) / fs[0], (view.h - PAD) / fs[1]))) : 0;
   const dw = size ? Math.round(size[0] * fit * z) : 0;
   const dh = size ? Math.round(size[1] * fit * z) : 0;
-  // Sharp at any zoom: the page is drawn again at the size it's shown, in steps, up to the limit.
-  const dpr = window.devicePixelRatio || 1;
-  const edge = Math.min(6000, Math.max(512, Math.ceil((Math.max(dw, dh) * dpr) / 512) * 512));
-  const [sharp, setSharp] = useState<string | null>(null);
-  const want = size ? pdfPageUrl(id, page, edge) : null;
-  useEffect(() => {
-    if (!want) return;
-    let live = true;
-    const img = new Image();
-    img.onload = () => live && setSharp(want);
-    img.src = want;
-    return () => {
-      live = false;
-    };
-  }, [want]);
-  // The last sharp drawing of this page stays up while a bigger one is drawn.
-  const lastSharp = useRef<string | null>(null);
-  const samePage = (u: string | null) => !!u && !!want && u.split("&edge=")[0] === want.split("&edge=")[0];
-  if (samePage(sharp)) lastSharp.current = sharp;
-  else if (!samePage(lastSharp.current)) lastSharp.current = null;
-  const shown = lastSharp.current;
+  /** The page is bigger than the view: it scrolls, and the wheel scrolls instead of turning pages. */
+  const scrolls = !!dw && (dw + PAD > view.w + 1 || dh + PAD > view.h + 1);
 
-  // Tray zoom slider: actual size (the page at 96 per inch) is the middle mark.
+  // Tray zoom slider: actual size (96 per inch) is the middle mark.
   useEffect(() => {
-    if (fit) useStore.setState({ editActual: Math.max(1, PT / fit) });
+    if (fit) useStore.setState({ editActual: Math.max(1, 1 / fit) });
   }, [fit]);
   useEffect(() => () => useStore.getState().setEditZoom(1), []);
   useEffect(() => useStore.getState().setEditZoom(1), [id]);
@@ -212,7 +263,7 @@ function PdfStage({
   const effects = useStore((s) => s.effects);
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = scrolled.current.t = 0;
+    if (el) el.scrollTop = el.scrollLeft = scrolled.current.t = scrolled.current.l = 0;
     if (!dir || !effects || !pageRef.current) return;
     pageRef.current.animate(
       [
@@ -235,20 +286,27 @@ function PdfStage({
     const to = el.getBoundingClientRect();
     const from = s.flight.from;
     if (!s.effects || !to.width) return s.endFlight();
+    // A page taller than the view grows into the part that shows.
+    const bottom = scrollRef.current?.getBoundingClientRect().bottom ?? to.bottom;
+    const toH = Math.max(1, Math.min(to.height, bottom - to.top));
     const anim = el.animate(
-      [{ transform: `translate(${from.x - to.left}px, ${from.y - to.top}px) scale(${from.w / to.width}, ${from.h / to.height})` }, { transform: "none" }],
+      [
+        {
+          transformOrigin: "0 0",
+          transform: `translate(${from.x - to.left}px, ${from.y - to.top}px) scale(${from.w / to.width}, ${from.h / toH})`,
+        },
+        { transformOrigin: "0 0", transform: "none" },
+      ],
       { duration: 230, easing: EASE },
     );
     anim.onfinish = anim.oncancel = () => useStore.getState().endFlight();
   }, [id, hasPage, active, flight?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (flight && flight.photoId === id && sizes === "failed") useStore.getState().endFlight();
-  }, [flight, sizes, id]);
+    if (flight && flight.photoId === id && failed) useStore.getState().endFlight();
+  }, [flight, failed, id]);
 
-  // Keys: pages, zoom.
-  const count = Array.isArray(sizes) ? sizes.length : 0;
   // The page bar takes its room when the pages are known.
-  useLayoutEffect(measure, [count > 0, measure]);
+  useLayoutEffect(measure, [count > 1, measure]);
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
@@ -269,7 +327,7 @@ function PdfStage({
     return () => window.removeEventListener("keydown", onKey);
   }, [active, count, goPage, zoomBy]);
 
-  // Wheel: turns pages when the page fits (scrolls when zoomed in); Ctrl+wheel (pinch) zooms; a
+  // Wheel: turns pages when the page fits (scrolls when it doesn't); Ctrl+wheel (pinch) zooms; a
   // sideways trackpad swipe goes to the next or previous file.
   const wheel = useRef({ acc: 0, at: 0, x: 0, lock: 0 });
   const onWheel = (e: React.WheelEvent) => {
@@ -282,7 +340,7 @@ function PdfStage({
       w.acc = 0;
       return;
     }
-    if (z > 1) return; // the view scrolls
+    if (scrolls) return; // the view scrolls
     if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
       if (now < w.lock) {
         w.lock = now + 200;
@@ -307,13 +365,18 @@ function PdfStage({
     goPage((p) => p + (down ? 1 : -1));
   };
 
-  // Drag to move around a zoomed page.
+  // Drag to move around a page bigger than the view.
   const [dragging, setDragging] = useState(false);
   const onMouseDown = (e: React.MouseEvent) => {
     const el = scrollRef.current;
-    if (!el || e.button !== 0 || z <= 1) return;
+    if (!el || e.button !== 0 || !scrolls) return;
     e.preventDefault();
-    const start = { x: e.clientX, y: e.clientY, l: el.scrollLeft, t: el.scrollTop };
+    const start = {
+      x: e.clientX,
+      y: e.clientY,
+      l: el.scrollLeft,
+      t: el.scrollTop,
+    };
     setDragging(true);
     const move = (ev: MouseEvent) => {
       el.scrollLeft = start.l - (ev.clientX - start.x);
@@ -330,39 +393,51 @@ function PdfStage({
 
   const [typed, setTyped] = useState<string | null>(null);
   const cancelTyped = useRef(false);
+  const lower = label.toLowerCase();
   return (
     <div className="edit-stage pdf-stage">
       <div
         ref={scrollRef}
-        className={`pdf-scroll${z > 1 ? " zoomed" : ""}${dragging ? " dragging" : ""}`}
+        className={`pdf-scroll${scrolls ? " zoomed" : ""}${dragging ? " dragging" : ""}`}
         onWheel={onWheel}
         onMouseDown={onMouseDown}
-        onScroll={(e) => (scrolled.current = { l: e.currentTarget.scrollLeft, t: e.currentTarget.scrollTop })}
+        onScroll={(e) =>
+          (scrolled.current = {
+            l: e.currentTarget.scrollLeft,
+            t: e.currentTarget.scrollTop,
+          })
+        }
         onDoubleClick={(e) => e.target === e.currentTarget && onBack()}
       >
-        {sizes === "failed" ? (
+        {failed ? (
           <div className="video-fail">
             <img src={thumbUrl(id)} alt="" draggable={false} onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
-            <span>This PDF can't be shown inside Picaluma (it may be password-protected or damaged).</span>
+            <span>{failed}</span>
           </div>
         ) : (
           hasPage && (
-            <div className="pdf-canvas" style={{ width: Math.max(view.w, dw + PAD), height: Math.max(view.h, dh + PAD) }} onDoubleClick={(e) => e.target === e.currentTarget && onBack()}>
+            <div
+              className="pdf-canvas"
+              style={{
+                width: Math.max(view.w, dw + PAD),
+                height: Math.max(view.h, dh + PAD),
+              }}
+              onDoubleClick={(e) => e.target === e.currentTarget && onBack()}
+            >
               <div ref={pageRef} className="edit-photo pdf-page" style={{ width: dw, height: dh }}>
-                <img className="pdf-low" src={pdfPageUrl(id, page, THUMB_EDGE * 2)} alt="" draggable={false} />
-                {shown && <img className="pdf-sharp" src={shown} alt="" draggable={false} />}
+                {render(dw, dh)}
               </div>
             </div>
           )
         )}
       </div>
-      {count > 0 && (
+      {count > 1 && (
         <div className="pdf-pagebar">
-          <button className="tbtn icon" title="Previous page (Page Up)" disabled={page <= 0} onClick={() => goPage(page - 1)}>
+          <button className="tbtn icon" title={`Previous ${lower} (Page Up)`} disabled={page <= 0} onClick={() => goPage(page - 1)}>
             <ArrowIcon dir="left" />
           </button>
           <span>
-            Page
+            {label}
             <input
               value={typed ?? String(page + 1)}
               onFocus={(e) => (setTyped(String(page + 1)), e.currentTarget.select())}
@@ -380,11 +455,11 @@ function PdfStage({
                 }
                 e.stopPropagation();
               }}
-              aria-label="Page number"
+              aria-label={`${label} number`}
             />
             of {count}
           </span>
-          <button className="tbtn icon" title="Next page (Page Down)" disabled={page >= count - 1} onClick={() => goPage(page + 1)}>
+          <button className="tbtn icon" title={`Next ${lower} (Page Down)`} disabled={page >= count - 1} onClick={() => goPage(page + 1)}>
             <ArrowIcon dir="right" />
           </button>
         </div>

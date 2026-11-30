@@ -73,6 +73,8 @@ pub struct Snapshot {
   videos: Vec<i64>,
   /// PDF documents (shown with a PDF badge and opened in the page viewer).
   pdfs: Vec<i64>,
+  /// Word, Excel and PowerPoint files: id and kind (0 Word, 1 Excel, 2 PowerPoint).
+  office: Vec<(i64, u8)>,
   /// Picture › Hide: hidden pictures (shown with View › Hidden Pictures).
   hidden: Vec<i64>,
   /// Albums › Recently Updated: pictures whose file changed in the last 30 days.
@@ -187,6 +189,7 @@ fn build_snapshot(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
   let mut edits = Vec::new();
   let mut videos = Vec::new();
   let mut pdfs = Vec::new();
+  let mut office = Vec::new();
   let mut hidden = Vec::new();
   let mut recent = Vec::new();
   let recent_since = chrono::Local::now().naive_local().and_utc().timestamp() - 30 * 86_400;
@@ -209,6 +212,8 @@ fn build_snapshot(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
       videos.push(id);
     } else if crate::formats::is_pdf(&name) {
       pdfs.push(id);
+    } else if let Some(k) = crate::office::doc_kind(&name) {
+      office.push((id, k as u8));
     }
     if r.get::<_, i64>(6)? != 0 {
       hidden.push(id);
@@ -258,7 +263,7 @@ fn build_snapshot(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
   let albums = load_albums(conn)?;
   let (people, faced, unnamed) = crate::people::snapshot(conn)?;
   let projects = load_projects(conn)?;
-  Ok(Snapshot { folders, albums, starred, geotagged, edits, total_photos: total, library_id, videos, pdfs, hidden, recent, projects, people, faced, unnamed })
+  Ok(Snapshot { folders, albums, starred, geotagged, edits, total_photos: total, library_id, videos, pdfs, office, hidden, recent, projects, people, faced, unnamed })
 }
 fn load_albums(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<AlbumDto>> {
   let mut albums: Vec<AlbumDto> = {
@@ -490,6 +495,10 @@ fn to_fts_query(q: &str) -> String {
 /// File type words typed in the search box and the extensions they stand for.
 fn file_type_alias(word: &str) -> Option<&'static [&'static str]> {
   use crate::formats::{HEIF, PDF, RAW, VIDEO};
+  const DOCS: &[&str] = &["pdf", "docx", "docm", "xlsx", "xlsm", "pptx", "pptm", "ppsx"];
+  const WORD: &[&str] = &["docx", "docm"];
+  const EXCEL: &[&str] = &["xlsx", "xlsm"];
+  const SLIDES: &[&str] = &["pptx", "pptm", "ppsx"];
   const JPEG: &[&str] = &["jpg", "jpeg", "jpe", "jfif"];
   const TIFF: &[&str] = &["tif", "tiff"];
   match word.to_lowercase().as_str() {
@@ -498,7 +507,11 @@ fn file_type_alias(word: &str) -> Option<&'static [&'static str]> {
     "tif" | "tiff" => Some(TIFF),
     "raw" => Some(RAW),
     "video" | "videos" | "movie" | "movies" => Some(VIDEO),
-    "pdf" | "pdfs" | "document" | "documents" => Some(PDF),
+    "pdf" | "pdfs" => Some(PDF),
+    "document" | "documents" | "doc" | "docs" | "office" => Some(DOCS),
+    "word" | "docx" => Some(WORD),
+    "excel" | "xlsx" | "spreadsheet" | "spreadsheets" => Some(EXCEL),
+    "powerpoint" | "pptx" | "slides" | "presentation" | "presentations" => Some(SLIDES),
     _ => None,
   }
 }
@@ -508,6 +521,22 @@ fn file_type_alias(word: &str) -> Option<&'static [&'static str]> {
 pub fn pdf_pages(state: State<'_, AppState>, id: i64) -> CmdResult<Vec<(f32, f32)>> {
   let path: String = db::read(&state, |conn| conn.query_row("SELECT path FROM photos WHERE id = ?1", [id], |r| r.get(0))).map_err(err)?;
   crate::pdf::page_sizes(&path)
+}
+
+fn photo_path(state: &State<'_, AppState>, id: i64) -> CmdResult<String> {
+  db::read(state, |conn| conn.query_row("SELECT path FROM photos WHERE id = ?1", [id], |r| r.get(0))).map_err(err)
+}
+
+/// An Excel workbook's sheets, for the viewer.
+#[tauri::command(async)]
+pub fn office_sheets(state: State<'_, AppState>, id: i64) -> CmdResult<Vec<crate::office::Sheet>> {
+  crate::office::sheets(&photo_path(&state, id)?)
+}
+
+/// A PowerPoint file's slides, for the viewer.
+#[tauri::command(async)]
+pub fn office_slides(state: State<'_, AppState>, id: i64) -> CmdResult<crate::office::Slides> {
+  crate::office::slides(&photo_path(&state, id)?)
 }
 
 #[tauri::command(async)]

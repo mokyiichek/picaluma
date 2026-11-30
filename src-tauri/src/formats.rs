@@ -20,6 +20,8 @@ pub const PSD: &[&str] = &["psd"];
 pub const TGA: &[&str] = &["tga"];
 /// PDF documents: page 1 is the thumbnail; the viewer turns the pages.
 pub const PDF: &[&str] = &["pdf"];
+/// Word, Excel and PowerPoint (2007 and later), read by Picaluma itself (`office.rs`).
+pub const OFFICE: &[&str] = &["docx", "docm", "xlsx", "xlsm", "pptx", "pptm", "ppsx"];
 pub const VIDEO: &[&str] = &["mp4", "m4v", "mov", "qt", "avi", "mkv", "wmv", "asf", "mpg", "mpeg", "m2v", "3gp", "3g2", "mts", "m2ts", "webm", "flv", "mod", "tod"];
 
 /// Options › File Types. Everything is on by default.
@@ -33,11 +35,12 @@ pub struct FileTypes {
   pub tga: bool,
   pub videos: bool,
   pub pdf: bool,
+  pub office: bool,
 }
 
 impl Default for FileTypes {
   fn default() -> Self {
-    Self { heif: true, avif: true, raw: true, psd: true, tga: true, videos: true, pdf: true }
+    Self { heif: true, avif: true, raw: true, psd: true, tga: true, videos: true, pdf: true, office: true }
   }
 }
 
@@ -46,7 +49,7 @@ static ENABLED: RwLock<Option<HashSet<&'static str>>> = RwLock::new(None);
 /// Sets which extensions the scanner and the live watcher pick up.
 pub fn configure(t: &FileTypes) {
   let mut set: HashSet<&'static str> = STANDARD.iter().copied().collect();
-  for (on, exts) in [(t.heif, HEIF), (t.avif, AVIF), (t.raw, RAW), (t.psd, PSD), (t.tga, TGA), (t.videos, VIDEO), (t.pdf, PDF)] {
+  for (on, exts) in [(t.heif, HEIF), (t.avif, AVIF), (t.raw, RAW), (t.psd, PSD), (t.tga, TGA), (t.videos, VIDEO), (t.pdf, PDF), (t.office, OFFICE)] {
     if on {
       set.extend(exts.iter().copied());
     }
@@ -78,6 +81,8 @@ pub enum Kind {
   Video,
   /// A PDF document, drawn by Picaluma (`pdf.rs`).
   Pdf,
+  /// A Word, Excel or PowerPoint file (`office.rs`).
+  Office,
 }
 
 pub fn kind(path: &str) -> Kind {
@@ -87,6 +92,8 @@ pub fn kind(path: &str) -> Kind {
     Kind::Video
   } else if PDF.contains(&e) {
     Kind::Pdf
+  } else if OFFICE.contains(&e) {
+    Kind::Office
   } else if RAW.contains(&e) {
     Kind::Raw
   } else if HEIF.contains(&e) || AVIF.contains(&e) || PSD.contains(&e) {
@@ -109,9 +116,13 @@ pub fn is_pdf(path: &str) -> bool {
   kind(path) == Kind::Pdf
 }
 
-/// Movies and PDFs: shown and opened, but not edited, printed or analysed as pictures.
+pub fn is_office(path: &str) -> bool {
+  kind(path) == Kind::Office
+}
+
+/// Movies, PDFs and Office files: shown and opened, but not edited, printed or analysed as pictures.
 pub fn is_document_or_movie(path: &str) -> bool {
-  matches!(kind(path), Kind::Video | Kind::Pdf)
+  matches!(kind(path), Kind::Video | Kind::Pdf | Kind::Office)
 }
 
 /// The largest JPEG embedded in a RAW file (cameras store a full-size preview), found by its
@@ -189,6 +200,10 @@ mod tests {
     assert!(is_media(Path::new("doc.pdf")));
     configure(&FileTypes { pdf: false, ..FileTypes::default() });
     assert!(!is_media(Path::new("doc.pdf")));
+    assert_eq!(kind("x/Plan.DOCX"), Kind::Office);
+    assert!(is_media(Path::new("b.xlsx")));
+    configure(&FileTypes { office: false, ..FileTypes::default() });
+    assert!(!is_media(Path::new("b.xlsx")) && !is_media(Path::new("c.pptx")));
     configure(&FileTypes::default());
   }
 

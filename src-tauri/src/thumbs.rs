@@ -145,6 +145,7 @@ fn make_thumb(path: &str, orientation_hint: i64) -> Result<Vec<u8>, String> {
   match formats::kind(path) {
     Kind::Video => encode_thumb(sysimg::video_frame(path, THUMB_EDGE * 2)?, 1),
     Kind::Pdf => encode_thumb(crate::pdf::render_page(path, 0, THUMB_EDGE * 2)?, 1),
+    Kind::Office => encode_thumb(crate::office::thumbnail(path, THUMB_EDGE * 2)?, 1),
     Kind::System => encode_thumb(sysimg::system_image(path, THUMB_EDGE * 2)?, 1),
     Kind::Raw => {
       let src = std::fs::read(path).map_err(|e| e.to_string())?;
@@ -318,6 +319,9 @@ pub fn handle_photo(app: &AppHandle, req: &Request<Vec<u8>>) -> Response<Vec<u8>
   }
   if formats::is_pdf(&photo.path) {
     return pdf_page_response(&photo.path, req);
+  }
+  if formats::is_office(&photo.path) {
+    return office_response(&photo.path, req);
   }
   if needs_display_conversion(&photo.path) {
     let dir = app.state::<AppState>().thumb_dir.clone();
@@ -607,6 +611,64 @@ fn pdf_page_response(path: &str, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
   match image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90).encode_image(&img.to_rgb8()) {
     Ok(()) => image_response(out, "image/jpeg"),
     Err(_) => not_found(),
+  }
+}
+
+/// `photo://localhost/<id>?raw=1`: the file itself (Word documents are laid out by the viewer);
+/// `?part=<zip path>`: a picture inside the file; otherwise the first page's preview picture.
+fn office_response(path: &str, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+  let q = req.uri().query().unwrap_or("");
+  let get = |k: &str| q.split('&').find_map(|kv| kv.strip_prefix(k)?.strip_prefix('=').map(str::to_string));
+  if get("raw").is_some() {
+    return match std::fs::read(path) {
+      Ok(b) => image_response(b, "application/octet-stream"),
+      Err(_) => not_found(),
+    };
+  }
+  if let Some(part) = get("part") {
+    let part = percent_decode(&part).unwrap_or(part);
+    let mime = match part.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
+      "png" => "image/png",
+      "gif" => "image/gif",
+      "bmp" => "image/bmp",
+      "svg" => "image/svg+xml",
+      "webp" => "image/webp",
+      "tif" | "tiff" => "image/tiff",
+      "emf" | "wmf" => "image/x-emf",
+      _ => "image/jpeg",
+    };
+    return match crate::office::part(path, &part) {
+      // Pictures the web view can't show (TIFF, EMF) are turned into JPEG when the image crate reads them.
+      Ok(b) if matches!(mime, "image/tiff") => match image::load_from_memory(&b) {
+        Ok(img) => {
+          let mut out = Vec::new();
+          match image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90).encode_image(&img.to_rgb8()) {
+            Ok(()) => image_response(out, "image/jpeg"),
+            Err(_) => not_found(),
+          }
+        }
+        Err(_) => not_found(),
+      },
+      Ok(b) => image_response(b, mime),
+      Err(e) => {
+        log::warn!("office {path} part {part}: {e}");
+        not_found()
+      }
+    };
+  }
+  let edge = get("edge").and_then(|e| e.parse::<u32>().ok()).unwrap_or(1600);
+  match crate::office::thumbnail(path, edge.clamp(64, 4000)) {
+    Ok(img) => {
+      let mut out = Vec::new();
+      match image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90).encode_image(&img.to_rgb8()) {
+        Ok(()) => image_response(out, "image/jpeg"),
+        Err(_) => not_found(),
+      }
+    }
+    Err(e) => {
+      log::warn!("office {path}: {e}");
+      not_found()
+    }
   }
 }
 

@@ -6,6 +6,7 @@ mod faces;
 mod folderini;
 mod importer;
 mod formats;
+mod office;
 mod pdf;
 mod people;
 mod picasa;
@@ -164,6 +165,8 @@ pub fn run() {
       commands::search,
       commands::get_photo,
       commands::pdf_pages,
+      commands::office_sheets,
+      commands::office_slides,
       commands::photo_properties,
       updater::update_check,
       updater::update_install,

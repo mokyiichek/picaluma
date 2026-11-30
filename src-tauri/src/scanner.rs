@@ -828,6 +828,13 @@ fn index_file(p: &Pending) -> Meta {
     }
     return meta;
   }
+  if formats::is_office(&p.path) {
+    if let Some((w, h)) = crate::office::page_size(&p.path) {
+      meta.width = (w * 96.0 / 72.0).round() as i64;
+      meta.height = (h * 96.0 / 72.0).round() as i64;
+    }
+    return meta;
+  }
   if formats::is_video(&p.path) {
     // MP4/MOV keep their 'moov' header at the start or, when not "fast start", at the end.
     let (mut taken, mut w, mut h) = formats::video_info(&bytes);
@@ -884,6 +891,9 @@ pub(crate) fn exif_properties(path: &str) -> Option<Vec<(String, String)>> {
       rows.push(("Page Size".into(), format!("{:.0} × {:.0} mm", w / 72.0 * 25.4, h / 72.0 * 25.4)));
     }
     return Some(rows);
+  }
+  if formats::is_office(path) {
+    return Some(crate::office::properties(path));
   }
   let mut bytes = Vec::with_capacity(HEADER_BYTES as usize);
   std::fs::File::open(p).ok()?.take(HEADER_BYTES).read_to_end(&mut bytes).ok()?;

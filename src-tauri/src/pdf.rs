@@ -55,7 +55,16 @@ pub fn page_sizes(path: &str) -> Result<Vec<(f32, f32)>, String> {
 
 /// Page `index` (from 0) drawn on white to fit inside `edge` × `edge` pixels.
 pub fn render_page(path: &str, index: usize, edge: u32) -> Result<DynamicImage, String> {
-  let pdf = open(path)?;
+  draw(&open(path)?, index, edge)
+}
+
+/// A page of a PDF held in memory (the previews `office.rs` draws).
+pub fn render_bytes(bytes: Vec<u8>, index: usize, edge: u32) -> Result<DynamicImage, String> {
+  let pdf = Pdf::new(Arc::new(bytes)).map_err(|e| format!("bad preview ({e:?})"))?;
+  draw(&pdf, index, edge)
+}
+
+fn draw(pdf: &Pdf, index: usize, edge: u32) -> Result<DynamicImage, String> {
   let pages = pdf.pages();
   let page = pages.get(index).ok_or("no such page")?;
   let (w, h) = page.render_dimensions();

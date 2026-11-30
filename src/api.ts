@@ -102,6 +102,8 @@ export interface Snapshot {
   videos: number[];
   /** PDF documents. */
   pdfs?: number[];
+  /** Word, Excel and PowerPoint files: [id, 0 Word | 1 Excel | 2 PowerPoint]. */
+  office?: [number, number][];
   hidden: number[];
   recent: number[];
   projects: Project[];
@@ -237,6 +239,10 @@ export const thumbUrl = (id: number) => `${THUMB}${id}?l=${libraryTag}${stamp(id
 export const photoUrl = (id: number) => `${PHOTO}${id}?l=${libraryTag}${stamp(id)}${ver(id)}`;
 /** A PDF page (from 0) drawn to fit `edge` pixels. */
 export const pdfPageUrl = (id: number, page: number, edge: number) => `${PHOTO}${id}?l=${libraryTag}${stamp(id)}${ver(id)}&page=${page}&edge=${edge}`;
+/** An Office file: its first page drawn (`edge`), the file itself (`raw`), or a picture inside it (`part`). */
+export const officeUrl = (id: number, q: { edge?: number; raw?: boolean; part?: string }) =>
+  `${PHOTO}${id}?l=${libraryTag}${stamp(id)}${ver(id)}` +
+  (q.raw ? "&raw=1" : q.part ? `&part=${encodeURIComponent(q.part)}` : `&edge=${q.edge ?? 1600}`);
 export const faceUrl = (id: number) => `${FACE}${id}?l=${libraryTag}`;
 /** A folder's slideshow music (Folder Properties). */
 export const musicUrl = (folderId: number) => `${PHOTO}music/${folderId}?l=${libraryTag}&t=${Date.now()}`;
@@ -272,6 +278,10 @@ export const api = {
   getPhoto: (id: number) => invoke<Photo>("get_photo", { id }),
   /** A PDF's page sizes in points: [width, height] per page. */
   pdfPages: (id: number) => invoke<[number, number][]>("pdf_pages", { id }),
+  /** An Excel workbook's sheets (first 1000 rows, 60 columns). */
+  officeSheets: (id: number) => invoke<Sheet[]>("office_sheets", { id }),
+  /** A PowerPoint file's slides. */
+  officeSlides: (id: number) => invoke<Slides>("office_slides", { id }),
   /** Every EXIF field of the file, for the Properties panel. */
   photoProperties: (id: number) => invoke<[string, string][]>("photo_properties", { id }),
   updateCheck: () => invoke<{ current: string; latest: string; newer: boolean; canInstall: boolean }>("update_check"),
@@ -372,6 +382,52 @@ export const api = {
 };
 
 /** Tools › Options › File Types: optional formats (JPEG, PNG, GIF, BMP, TIFF, WebP are always on). */
+export interface SheetCell {
+  c: number;
+  v: string;
+  b?: boolean;
+  n?: boolean;
+  fill?: string;
+  color?: string;
+}
+export interface Sheet {
+  name: string;
+  /** Column widths in points. */
+  cols: number[];
+  rows: { r: number; h: number | null; cells: SheetCell[] }[];
+  /** [first row, first column, last row, last column]. */
+  merges: [number, number, number, number][];
+  truncated: boolean;
+}
+export interface SlideRun {
+  text: string;
+  size: number;
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  color: string | null;
+}
+export interface SlideShape {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rot: number;
+  fill: string | null;
+  line: string | null;
+  geom: string | null;
+  image: string | null;
+  paras: { align: string; bullet: boolean; level: number; runs: SlideRun[] }[];
+  anchor: string;
+  table: string[][] | null;
+}
+export interface Slides {
+  /** Slide size in points. */
+  w: number;
+  h: number;
+  slides: { bg: string | null; bgImage: string | null; shapes: SlideShape[] }[];
+}
+
 export interface FileTypes {
   heif: boolean;
   avif: boolean;
@@ -380,6 +436,7 @@ export interface FileTypes {
   tga: boolean;
   videos: boolean;
   pdf: boolean;
+  office: boolean;
 }
 
 export interface OpResult {
