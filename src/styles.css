@@ -2570,6 +2570,76 @@ input[type="range"]:focus {
   color: var(--muted);
   cursor: pointer;
 }
+.face-more.big {
+  width: 96px;
+  height: 96px;
+}
+.pm-hint {
+  flex: none;
+  padding: 6px 16px;
+  color: var(--muted);
+  font-size: 11px;
+  border-bottom: 1px solid var(--toolbar-edge);
+}
+.pm-back {
+  display: block;
+  margin: 0 0 8px;
+}
+.pm-rest {
+  margin-top: 6px;
+}
+.pm-suggest-head input {
+  width: 200px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid #b8c0c8;
+  border-radius: 3px;
+  margin-left: 8px;
+  transition: box-shadow 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.pm-suggest-head input.nudge {
+  box-shadow: 0 0 0 3px rgba(226, 140, 27, 0.6);
+}
+.pm-group .pm-faces {
+  gap: 10px;
+}
+.face-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.face-card-acts {
+  display: flex;
+  gap: 4px;
+}
+.face-card-acts button {
+  width: 30px;
+  height: 22px;
+  border: 1px solid #c3cad1;
+  border-radius: 3px;
+  background: #f6f7f8;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.face-card-acts .yes {
+  color: #2e8b3d;
+}
+.face-card-acts .no {
+  color: #c0392b;
+}
+.face-card-acts .yes:hover {
+  background: #e3f3e5;
+  border-color: #2e8b3d;
+}
+.face-card-acts .no:hover {
+  background: #f8e3e1;
+  border-color: #c0392b;
+}
+.people-list .unknown-row .name {
+  color: var(--muted);
+}
 .people-panel .face-row {
   display: flex;
   gap: 8px;

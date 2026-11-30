@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.62 — 2026-12-01
+
+- People: faces are grouped again, much more carefully. Each face is linked only to its closest look-alikes, and groups form from those links. Different people (even look-alike children) no longer pile into one big group. Your existing faces are regrouped once, automatically.
+- People Manager, Picasa style: each unknown person shows big faces with ✓ and ✗ under every face. Type a name, then ✓ single faces or "Confirm all"; ✗ takes a face out of the group for good. Suggestions for named people work the same way.
+- The People list on the left now lists the unknown people (biggest first). Click one to name them.
+- People Manager › Regroup sorts the unnamed faces into people again on demand.
+- Search: tag:name (or tag:"two words") finds only pictures with that tag. Picking a tag from the search suggestions uses it. Searching now leaves the People Manager or album view, so results show in the folder list.
+- Top filter buttons are in a new order: Star, Faces, Places, Movies, Documents. They use the same icons as the buttons at the bottom right.
+- Edit view: AA (compare two pictures) now splits at once. The current picture is pinned on the left, and you move to another one with ← → or the strip.
+
 ## 0.7.61 — 2026-11-30
 
 - Word, Excel and PowerPoint files (.docx, .xlsx, .pptx) now show in folders with a thumbnail of the first page, sheet or slide, and open in Picaluma's own viewer — Office isn't needed. Turn pages, sheets and slides with the page bar, Page Up / Page Down or the list on the left; zoom like PDFs. Switch them on or off in Options › File Types. (Older .doc / .xls / .ppt files aren't read.)

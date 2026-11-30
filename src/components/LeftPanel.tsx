@@ -3,7 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { pathParts, Section, selectVisible, useStore } from "../store";
 import { fmtMonth } from "../format";
 import { CollageIcon, CollapseIcon, FolderIcon, MovieIcon, PersonIcon, PicturesIcon, StarIcon } from "./Icons";
-import { faceUrl, type Album, type Person, type Project } from "../api";
+import { api, faceUrl, type Album, type GroupHead, type Person, type Project } from "../api";
 import { fmtMB, offerFaceModels } from "../faceModels";
 
 const NO_ALBUMS: Album[] = [];
@@ -50,6 +50,20 @@ export default function LeftPanel() {
   const models = useStore((s) => s.faceModels);
   const projects = useStore((s) => s.snapshot?.projects ?? NO_PROJECTS);
   const projectView = useStore((s) => s.projectView);
+  const snapshot = useStore((s) => s.snapshot);
+  // Unknown people (unnamed faces that look alike), biggest first, after the named ones.
+  const [heads, setHeads] = useState<GroupHead[]>([]);
+  useEffect(() => {
+    if (!open.people || !unnamed) return setHeads([]);
+    let live = true;
+    api
+      .unnamedHeads(40)
+      .then((h) => live && setHeads(h))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [open.people, unnamed, snapshot]);
 
   // Picasa: clicking a header toggles just that section; any combination can be open.
   const head = (id: Section, label: string) => (
@@ -117,7 +131,7 @@ export default function LeftPanel() {
         <div className="section-body auto people-list">
           {unnamed > 0 && (
             <div
-              className={`tree-row${pm?.tab === "unnamed" ? " sel" : ""}`}
+              className={`tree-row${pm?.tab === "unnamed" && pm.group == null ? " sel" : ""}`}
               onMouseDown={(e) => e.button === 0 && useStore.getState().setPeopleManager({ tab: "unnamed" })}
               title="Name the faces Picaluma found"
             >
@@ -152,6 +166,17 @@ export default function LeftPanel() {
                   ?
                 </span>
               )}
+            </div>
+          ))}
+          {heads.map((h) => (
+            <div
+              key={`u${h.group}`}
+              className={`tree-row unknown-row${pm?.tab === "unnamed" && pm.group === h.group ? " sel" : ""}`}
+              onMouseDown={(e) => e.button === 0 && useStore.getState().setPeopleManager({ tab: "unnamed", group: h.group })}
+              title={"Unknown person\nName these faces in the People Manager"}
+            >
+              <img className="face-ico" src={faceUrl(h.cover)} alt="" />
+              <span className="name">Unknown person ({h.count.toLocaleString()})</span>
             </div>
           ))}
           {models && !models.ready && (
@@ -235,8 +260,7 @@ function FolderTree() {
   const allFolders = useStore((s) => s.snapshot?.folders);
   // In album and person view the grid shows the album, but the tree still lists every folder.
   const visible = useMemo(
-    () =>
-      albumView != null || personView != null || projectView != null ? (allFolders ?? []).map((folder) => ({ folder, photos: folder.photos })) : filtered,
+    () => (albumView != null || personView != null || projectView != null ? (allFolders ?? []).map((folder) => ({ folder, photos: folder.photos })) : filtered),
     [albumView, personView, projectView, allFolders, filtered],
   );
   const current = useStore((s) => s.currentFolderId);
@@ -263,7 +287,10 @@ function FolderTree() {
       visible.forEach(({ folder, photos }, n) => {
         const p = parts[n];
         for (let d = common; d < p.length; d++) {
-          const key = p.slice(0, d + 1).join("/").toLowerCase();
+          const key = p
+            .slice(0, d + 1)
+            .join("/")
+            .toLowerCase();
           const parentKey = p.slice(0, d).join("/").toLowerCase();
           const parent = seen.get(parentKey);
           if (parent && parent.kind !== "group") (parent as { parent?: boolean }).parent = true;
@@ -341,7 +368,7 @@ function FolderTree() {
           const twisty =
             r.depth != null ? (
               <span
-                className={`twisty${(r.kind === "dir" || r.parent) ? "" : " leaf"}`}
+                className={`twisty${r.kind === "dir" || r.parent ? "" : " leaf"}`}
                 onMouseDown={(e) => {
                   e.stopPropagation();
                   if (r.kind === "dir" || r.parent) toggle(r.key!);

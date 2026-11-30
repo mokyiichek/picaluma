@@ -83,7 +83,7 @@ interface State {
   /** Reopen Collage / Movie with a project's options ("Make Again"). */
   remake: { kind: string; settings: string } | null;
   /** People Manager in place of the grid: unnamed face groups or suggestions to confirm. */
-  peopleManager: { tab: "unnamed" | "suggestions"; person?: number } | null;
+  peopleManager: { tab: "unnamed" | "suggestions"; person?: number; group?: number } | null;
   /** Filters › faces: only photos with faces. */
   facesOnly: boolean;
   faceProgress: FaceProgress;
@@ -217,7 +217,7 @@ interface State {
   openPerson: (id: number | null) => void;
   openProject: (id: number | null) => void;
   setRemake: (r: { kind: string; settings: string } | null) => void;
-  setPeopleManager: (pm: { tab: "unnamed" | "suggestions"; person?: number } | null) => void;
+  setPeopleManager: (pm: { tab: "unnamed" | "suggestions"; person?: number; group?: number } | null) => void;
   setFacesOnly: (on: boolean) => void;
   setFaceProgress: (p: FaceProgress) => void;
   setFaceModels: (m: FaceModels) => void;
@@ -715,6 +715,12 @@ export const useStore = create<State>((set, get) => ({
   },
 
   runSearch: async (q) => {
+    // A search looks through the whole library: leave the People Manager and any album, person
+    // or project being shown.
+    const s0 = get();
+    if (q.trim() && (s0.peopleManager || s0.personView != null || s0.albumView != null || s0.projectView != null)) {
+      set({ peopleManager: null, personView: null, albumView: null, projectView: null, currentFolderId: s0.snapshot?.folders[0]?.id ?? null });
+    }
     set({ query: q });
     const seq = ++searchSeq;
     if (!q.trim()) {

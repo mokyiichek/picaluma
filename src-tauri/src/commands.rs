@@ -479,7 +479,59 @@ pub fn search(state: State<'_, AppState>, query: String) -> CmdResult<SearchResu
   Ok(SearchResult { ids, seconds: started.elapsed().as_secs_f64() })
 }
 
+/// The search box's words as an FTS5 query. `tag:name` (or `tag:"two words"`, what picking a tag
+/// suggestion types) finds only pictures with that tag; other words are prefixes matched anywhere.
 fn to_fts_query(q: &str) -> String {
+  let mut parts = Vec::new();
+  let mut rest = String::new();
+  let mut chars = q.chars().peekable();
+  let mut at_word = true;
+  while let Some(c) = chars.next() {
+    if at_word && (c == 't' || c == 'T') {
+      let ahead: String = chars.clone().take(3).collect();
+      if ahead.eq_ignore_ascii_case("ag:") {
+        chars.nth(2);
+        let mut tag = String::new();
+        if chars.peek() == Some(&'"') {
+          chars.next();
+          for d in chars.by_ref() {
+            if d == '"' {
+              break;
+            }
+            tag.push(d);
+          }
+        } else {
+          while let Some(&d) = chars.peek() {
+            if d.is_whitespace() {
+              break;
+            }
+            tag.push(d);
+            chars.next();
+          }
+        }
+        let words = words_of(&tag);
+        if !words.is_empty() {
+          parts.push(format!("tags : \"{}\"", words.join(" ")));
+        }
+        at_word = false;
+        continue;
+      }
+    }
+    at_word = c.is_whitespace();
+    rest.push(c);
+  }
+  parts.extend(plain_query(&rest));
+  parts.join(" AND ")
+}
+
+fn words_of(s: &str) -> Vec<String> {
+  s.split(|c: char| c.is_whitespace() || c == '-' || c == '_' || c == '.')
+    .map(|t| t.chars().filter(|c| c.is_alphanumeric()).collect::<String>())
+    .filter(|t| !t.is_empty())
+    .collect()
+}
+
+fn plain_query(q: &str) -> Vec<String> {
   q.split(|c: char| c.is_whitespace() || c == '-' || c == '_' || c == '.')
     .map(|t| t.chars().filter(|c| c.is_alphanumeric()).collect::<String>())
     .filter(|t| !t.is_empty())
@@ -488,8 +540,7 @@ fn to_fts_query(q: &str) -> String {
       Some(exts) => format!("(\"{t}\"* OR {})", exts.iter().map(|e| format!("\"{e}\"")).collect::<Vec<_>>().join(" OR ")),
       None => format!("\"{t}\"*"),
     })
-    .collect::<Vec<_>>()
-    .join(" AND ")
+    .collect()
 }
 
 /// File type words typed in the search box and the extensions they stand for.
@@ -1176,5 +1227,21 @@ mod search_tests {
     assert_eq!(n("jpeg"), 2);
     assert_eq!(n("raw"), 1);
     assert_eq!(n("img heif"), 1);
+  }
+
+  #[test]
+  fn tag_words_find_only_tagged_pictures() {
+    let c = rusqlite::Connection::open_in_memory().unwrap();
+    c.execute_batch(
+      "CREATE VIRTUAL TABLE photos_fts USING fts5(name, tags);
+       INSERT INTO photos_fts(name, tags) VALUES ('4d2u_menu.jpg', ''), ('a.jpg', '4D2U'), ('b.jpg', 'Hong Kong, 4D2U'), ('c.jpg', 'Kong Hong');",
+    )
+    .unwrap();
+    let n = |q: &str| -> i64 { c.query_row("SELECT COUNT(*) FROM photos_fts WHERE photos_fts MATCH ?1", [to_fts_query(q)], |r| r.get(0)).unwrap() };
+    assert_eq!(n("4d2u"), 3); // file name and tags
+    assert_eq!(n("tag:4D2U"), 2); // tags only
+    assert_eq!(n("tag:\"Hong Kong\""), 1);
+    assert_eq!(n("tag:4D2U b"), 1);
+    assert_eq!(n("menu tag:4d2u"), 0);
   }
 }

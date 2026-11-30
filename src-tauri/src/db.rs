@@ -298,6 +298,11 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
        PRIMARY KEY (face_id, person_id)
      );",
   )?;
+  // v0.7.62: a face taken out of an unnamed group (✖) stays on its own when faces are regrouped.
+  let faces_has_solo: bool = conn.prepare("SELECT 1 FROM pragma_table_info('faces') WHERE name = 'solo'")?.exists([])?;
+  if !faces_has_solo {
+    conn.execute_batch("ALTER TABLE faces ADD COLUMN solo INTEGER NOT NULL DEFAULT 0")?;
+  }
   // Edit › Undo of a delete keeps the deleted rows here until the app quits. Dropped at every
   // start: undo doesn't outlive the session, and the copies always match today's columns.
   conn.execute_batch(

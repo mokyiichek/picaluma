@@ -76,6 +76,13 @@ export interface FaceGroup {
   faces: Face[];
 }
 
+/** An unknown person (a group of unnamed faces) for the People list. */
+export interface GroupHead {
+  group: number;
+  count: number;
+  cover: number;
+}
+
 export interface FaceProgress {
   running: boolean;
   done: number;
@@ -241,8 +248,7 @@ export const photoUrl = (id: number) => `${PHOTO}${id}?l=${libraryTag}${stamp(id
 export const pdfPageUrl = (id: number, page: number, edge: number) => `${PHOTO}${id}?l=${libraryTag}${stamp(id)}${ver(id)}&page=${page}&edge=${edge}`;
 /** An Office file: its first page drawn (`edge`), the file itself (`raw`), or a picture inside it (`part`). */
 export const officeUrl = (id: number, q: { edge?: number; raw?: boolean; part?: string }) =>
-  `${PHOTO}${id}?l=${libraryTag}${stamp(id)}${ver(id)}` +
-  (q.raw ? "&raw=1" : q.part ? `&part=${encodeURIComponent(q.part)}` : `&edge=${q.edge ?? 1600}`);
+  `${PHOTO}${id}?l=${libraryTag}${stamp(id)}${ver(id)}` + (q.raw ? "&raw=1" : q.part ? `&part=${encodeURIComponent(q.part)}` : `&edge=${q.edge ?? 1600}`);
 export const faceUrl = (id: number) => `${FACE}${id}?l=${libraryTag}`;
 /** A folder's slideshow music (Folder Properties). */
 export const musicUrl = (folderId: number) => `${PHOTO}music/${folderId}?l=${libraryTag}&t=${Date.now()}`;
@@ -300,8 +306,7 @@ export const api = {
   backupRun: (folders: number[], dest: string) => invoke<{ copied: number; bytes: number; failed: string[] }>("backup_run", { folders, dest }),
   setStar: (ids: number[], starred: boolean) => invoke<void>("set_star", { ids, starred }),
   setCaption: (id: number, caption: string) => invoke<void>("set_caption", { id, caption }),
-  setFolderDescription: (id: number, description: string) =>
-    invoke<void>("set_folder_description", { id, description }),
+  setFolderDescription: (id: number, description: string) => invoke<void>("set_folder_description", { id, description }),
   setEdits: (id: number, edits: string) => invoke<void>("set_edits", { id, edits }),
   /** File › Save: the edited picture replaces the original (kept in .picalumaoriginals). */
   savePicture: (id: number, dataBase64: string) => invoke<void>("save_picture", { id, dataBase64 }),
@@ -321,8 +326,7 @@ export const api = {
   removeEmptyFolder: (path: string) => invoke<void>("remove_empty_folder", { path }),
   prioritizeFolder: (id: number) => invoke<void>("prioritize_folder", { id }),
   folderSeen: (id: number) => invoke<void>("folder_seen", { id }),
-  getSettings: () =>
-    invoke<{ hardwareAcceleration: boolean; fileTypes: FileTypes; faceRecognition: boolean; faceModelsDeclined: boolean; minFileKb: number }>("get_settings"),
+  getSettings: () => invoke<{ hardwareAcceleration: boolean; fileTypes: FileTypes; faceRecognition: boolean; faceModelsDeclined: boolean; minFileKb: number }>("get_settings"),
   faceModelsStatus: () => invoke<FaceModels>("face_models_status"),
   downloadFaceModels: () => invoke<void>("download_face_models"),
   setFaceModelsDeclined: (declined: boolean) => invoke<void>("set_face_models_declined", { declined }),
@@ -334,11 +338,14 @@ export const api = {
   confirmFaces: (faces: number[]) => invoke<void>("confirm_faces", { faces }),
   rejectFaces: (faces: number[]) => invoke<void>("reject_faces", { faces }),
   ignoreFaces: (faces: number[], ignore = true) => invoke<void>("ignore_faces", { faces, ignore }),
+  ungroupFaces: (faces: number[]) => invoke<void>("ungroup_faces", { faces }),
+  regroupFaces: () => invoke<void>("regroup_faces"),
+  unnamedHeads: (limit: number) => invoke<GroupHead[]>("unnamed_heads", { limit }),
+  groupFaces: (group: number, limit: number) => invoke<Face[]>("group_faces", { group, limit }),
   renamePerson: (id: number, name: string) => invoke<number>("rename_person", { id, name }),
   deletePerson: (id: number) => invoke<void>("delete_person", { id }),
   setPersonCover: (id: number, face: number) => invoke<void>("set_person_cover", { id, face }),
-  addFace: (photoId: number, r: { x: number; y: number; w: number; h: number }, name: string | null) =>
-    invoke<number>("add_face", { photoId, rect: r, name }),
+  addFace: (photoId: number, r: { x: number; y: number; w: number; h: number }, name: string | null) => invoke<number>("add_face", { photoId, rect: r, name }),
   resetFaces: (ids: number[]) => invoke<void>("reset_faces", { ids }),
   faceProgress: () => invoke<FaceProgress>("face_progress"),
   importPicasaFaces: () => invoke<[number, number]>("import_picasa_faces"),

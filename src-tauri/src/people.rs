@@ -32,8 +32,14 @@ const SOURCE_PICASA: i64 = 2;
 /// three closest named faces (pairs measured on Picasa-tagged photos: at 0.40, 86% of
 /// same-person pairs and 0.6% of different-person pairs; averaging three cuts the strays).
 const SUGGEST: f32 = 0.40;
-/// Similarity at which unnamed faces are grouped (stricter: groups are named in one go).
-const GROUP: f32 = 0.45;
+/// Similarity at which a newly found face joins an unnamed group as it is found (rough: the whole
+/// set is regrouped more carefully by `regroup` afterwards).
+const GROUP: f32 = 0.55;
+/// Regrouping: two unnamed faces are linked when each is among the other's closest look-alikes
+/// and they are at least this alike. Strict, so a group is one person (children look alike).
+const LINK: f32 = 0.50;
+/// How many closest look-alikes each face links to.
+const NEIGHBOURS: usize = 20;
 /// Signatures kept per person for matching.
 const SAMPLES: usize = 150;
 
@@ -153,6 +159,8 @@ fn run(app: &AppHandle) -> Result<(), String> {
   }
   let total: u64 = db.lock().unwrap().query_row("SELECT COUNT(*) FROM photos WHERE faces_done = 0", [], |r| r.get(0)).map_err(err)?;
   if total == 0 {
+    // Groups made by older versions (or before the last faces were found) are redone.
+    regroup_and_tell(app, &db, false);
     return Ok(());
   }
   *PROGRESS.lock().unwrap() = Progress { running: true, done: 0, total };
@@ -163,6 +171,7 @@ fn run(app: &AppHandle) -> Result<(), String> {
   let mut version = VERSION.load(Ordering::SeqCst);
   let mut last_emit = Instant::now();
   let mut last_reload = Instant::now();
+  let mut last_regroup = Instant::now();
   let mut done = 0u64;
   loop {
     if !crate::settings::load(&state.data_dir).face_recognition {
@@ -210,6 +219,11 @@ fn run(app: &AppHandle) -> Result<(), String> {
       last_emit = Instant::now();
       let _ = app.emit("faces-progress", *PROGRESS.lock().unwrap());
     }
+    // Groups are redone now and then while faces come in (they're only roughly grouped as found).
+    if last_regroup.elapsed() > Duration::from_secs(1800) {
+      regroup_and_tell(app, &db, false);
+      last_regroup = Instant::now();
+    }
     // The People list grows as faces are found.
     if last_reload.elapsed() > Duration::from_secs(20) {
       last_reload = Instant::now();
@@ -229,8 +243,165 @@ fn run(app: &AppHandle) -> Result<(), String> {
     offered += suggest_for(&db, p);
   }
   log::info!("face finder: {offered} suggestions to confirm");
-  bump();
+  regroup_and_tell(app, &db, false);
   Ok(())
+}
+
+/// Regroups the unnamed faces when faces were found since the last time (or `always`).
+fn regroup_and_tell(app: &AppHandle, db: &Arc<Mutex<Connection>>, always: bool) {
+  let t = Instant::now();
+  match regroup(db, always) {
+    Ok(Some((faces, groups))) => log::info!("regrouped {faces} unnamed faces into {groups} groups in {:?}", t.elapsed()),
+    Ok(None) => return,
+    Err(e) => log::warn!("regrouping faces: {e}"),
+  }
+  bump();
+  let _ = app.emit("library-changed", ());
+}
+
+/// Marks which faces the groups were last made from: the newest face found (and the grouping's
+/// version, so groups made by older versions are redone).
+fn group_stamp(conn: &Connection) -> String {
+  let newest: Option<i64> = conn.query_row("SELECT MAX(id) FROM faces WHERE emb IS NOT NULL", [], |r| r.get(0)).unwrap_or(None);
+  format!("cw1:{}", newest.unwrap_or(0))
+}
+
+/// Regroups every unnamed face: each face is linked to its closest look-alikes (both ways, and
+/// alike enough), then groups form by "Chinese whispers": each face takes the group most of its
+/// links belong to, round after round until nothing changes. Unlike joining a group's average
+/// face, a growing group can't drift and swallow other people. Faces taken out of a group (✖)
+/// stay on their own. Returns (faces, groups of two or more).
+pub fn regroup(db: &Arc<Mutex<Connection>>, always: bool) -> rusqlite::Result<Option<(usize, usize)>> {
+  let stamp;
+  let rows: Vec<(i64, Vec<f32>, bool)> = {
+    let conn = db.lock().unwrap();
+    stamp = group_stamp(&conn);
+    let last: Option<String> = conn.query_row("SELECT value FROM meta WHERE key = 'faces_grouped'", [], |r| r.get(0)).optional()?;
+    if !always && last.as_deref() == Some(stamp.as_str()) {
+      return Ok(None);
+    }
+    let mut stmt = conn.prepare("SELECT id, emb, solo FROM faces WHERE state = 0 AND emb IS NOT NULL ORDER BY id")?;
+    let r = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, faces::from_blob(&r.get::<_, Vec<u8>>(1)?), r.get::<_, i64>(2)? != 0)))?;
+    r.filter_map(Result::ok).collect()
+  };
+  let embs: Vec<&[f32]> = rows.iter().map(|r| r.1.as_slice()).collect();
+  let solo: Vec<bool> = rows.iter().map(|r| r.2).collect();
+  let labels = whispers(&embs, &solo);
+  // A group is known by its first face's id (the `cluster` column).
+  let mut first: HashMap<usize, i64> = HashMap::new();
+  let mut sizes: HashMap<usize, usize> = HashMap::new();
+  for (i, l) in labels.iter().enumerate() {
+    first.entry(*l).or_insert(rows[i].0);
+    *sizes.entry(*l).or_default() += 1;
+  }
+  let mut conn = db.lock().unwrap();
+  let tx = conn.transaction()?;
+  {
+    // Faces named or taken out meanwhile are left as they are.
+    let mut up = tx.prepare_cached("UPDATE faces SET cluster = CASE WHEN solo = 1 THEN id ELSE ?2 END WHERE id = ?1 AND state = 0")?;
+    for (i, l) in labels.iter().enumerate() {
+      up.execute(params![rows[i].0, first[l]])?;
+    }
+  }
+  tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('faces_grouped', ?1)", [&stamp])?;
+  tx.commit()?;
+  Ok(Some((rows.len(), sizes.values().filter(|n| **n > 1).count())))
+}
+
+/// How alike two face signatures are (as `faces::similarity`), in eight lanes so the compiler
+/// can use the CPU's vector instructions: regrouping compares every pair of faces.
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+  let mut lanes = [0f32; 8];
+  let (ca, cb) = (a.chunks_exact(8), b.chunks_exact(8));
+  let tail: f32 = ca.remainder().iter().zip(cb.remainder()).map(|(x, y)| x * y).sum();
+  for (x, y) in ca.zip(cb) {
+    for k in 0..8 {
+      lanes[k] += x[k] * y[k];
+    }
+  }
+  lanes.iter().sum::<f32>() + tail
+}
+
+/// Chinese whispers over the faces' mutual closest look-alikes: a group label for each face.
+fn whispers(embs: &[&[f32]], solo: &[bool]) -> Vec<usize> {
+  use rayon::prelude::*;
+  let n = embs.len();
+  // Each face's closest look-alikes above LINK (every pair: the heavy part, on all cores). The
+  // signatures sit side by side, and a block of faces is compared with each other face in turn,
+  // so the block stays in the CPU cache instead of the whole set being read for every face.
+  let dim = embs.first().map_or(0, |e| e.len());
+  let flat: Vec<f32> = embs.iter().flat_map(|e| e.iter().copied()).collect();
+  const BLOCK: usize = 128;
+  let near: Vec<Vec<(usize, f32)>> = (0..n.div_ceil(BLOCK))
+    .into_par_iter()
+    .flat_map_iter(|b| {
+      let rows = b * BLOCK..((b + 1) * BLOCK).min(n);
+      let mut best: Vec<Vec<(usize, f32)>> = vec![Vec::new(); rows.len()];
+      let mut floor = vec![LINK; rows.len()];
+      for j in 0..n {
+        if solo[j] {
+          continue;
+        }
+        let ej = &flat[j * dim..(j + 1) * dim];
+        for (k, i) in rows.clone().enumerate() {
+          if i == j || solo[i] {
+            continue;
+          }
+          let s = dot(&flat[i * dim..(i + 1) * dim], ej);
+          if s < floor[k] {
+            continue;
+          }
+          let list = &mut best[k];
+          let at = list.partition_point(|x| x.1 >= s);
+          list.insert(at, (j, s));
+          if list.len() > NEIGHBOURS {
+            list.pop();
+            floor[k] = list[NEIGHBOURS - 1].1;
+          }
+        }
+      }
+      best
+    })
+    .collect();
+  // Links both ways only: a face that looks a bit like everyone doesn't tie groups together.
+  let mut links: Vec<Vec<(usize, f32)>> = vec![Vec::new(); n];
+  for (i, list) in near.iter().enumerate() {
+    for &(j, s) in list {
+      if i < j && near[j].iter().any(|&(k, _)| k == i) {
+        links[i].push((j, s));
+        links[j].push((i, s));
+      }
+    }
+  }
+  let mut label: Vec<usize> = (0..n).collect();
+  let mut order: Vec<usize> = (0..n).filter(|&i| !links[i].is_empty()).collect();
+  let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
+  let mut votes: HashMap<usize, f32> = HashMap::new();
+  for _ in 0..40 {
+    // A new order each round (from a fixed seed: the same faces always give the same groups).
+    for k in (1..order.len()).rev() {
+      seed ^= seed << 13;
+      seed ^= seed >> 7;
+      seed ^= seed << 17;
+      order.swap(k, (seed % (k as u64 + 1)) as usize);
+    }
+    let mut changed = 0;
+    for &i in &order {
+      votes.clear();
+      for &(j, s) in &links[i] {
+        *votes.entry(label[j]).or_default() += s;
+      }
+      let best = votes.iter().max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(a.0))).map(|(l, _)| *l).unwrap_or(label[i]);
+      if best != label[i] {
+        label[i] = best;
+        changed += 1;
+      }
+    }
+    if changed == 0 {
+      break;
+    }
+  }
+  label
 }
 
 /// The next pictures to look at: the folder on screen first, then the newest.
@@ -282,7 +453,7 @@ impl Index {
       }
     }
     let mut groups: HashMap<i64, (Vec<f32>, u32)> = HashMap::new();
-    if let Ok(mut stmt) = conn.prepare("SELECT cluster, emb FROM faces WHERE state = 0 AND emb IS NOT NULL AND cluster IS NOT NULL") {
+    if let Ok(mut stmt) = conn.prepare("SELECT cluster, emb FROM faces WHERE state = 0 AND solo = 0 AND emb IS NOT NULL AND cluster IS NOT NULL") {
       let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?)));
       for (c, blob) in rows.into_iter().flatten().flatten() {
         let e = faces::from_blob(&blob);
@@ -829,6 +1000,57 @@ pub fn reject_faces(state: State<'_, AppState>, faces: Vec<i64>) -> CmdResult<()
   Ok(())
 }
 
+/// ✖ on a face of an unknown person: it isn't them, so it leaves the group and stays on its own
+/// when faces are regrouped.
+#[tauri::command(async)]
+pub fn ungroup_faces(state: State<'_, AppState>, faces: Vec<i64>) -> CmdResult<()> {
+  let conn = state.db.lock().map_err(err)?;
+  conn.execute(&format!("UPDATE faces SET cluster = id, solo = 1 WHERE state = 0 AND id IN ({})", ids_sql(&faces)), []).map_err(err)?;
+  bump();
+  Ok(())
+}
+
+/// Regroup the unnamed faces now (People Manager › Regroup faces).
+#[tauri::command(async)]
+pub fn regroup_faces(app: AppHandle) -> CmdResult<()> {
+  let db = app.state::<AppState>().db.clone();
+  regroup_and_tell(&app, &db, true);
+  Ok(())
+}
+
+/// An unknown person for the People list: their group, number of faces and clearest face.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupHead {
+  group: i64,
+  count: i64,
+  cover: i64,
+}
+
+/// The faces of one unknown person, clearest first.
+#[tauri::command(async)]
+pub fn group_faces(state: State<'_, AppState>, group: i64, limit: i64) -> CmdResult<Vec<FaceDto>> {
+  let conn = state.db.lock().map_err(err)?;
+  let mut stmt = conn
+    .prepare(&format!("SELECT {FACE_COLS} FROM faces f LEFT JOIN people pe ON pe.id = f.person_id WHERE f.cluster = ?1 AND f.state = 0 ORDER BY f.score DESC LIMIT ?2"))
+    .map_err(err)?;
+  let rows = stmt.query_map([group, limit], face_row).map_err(err)?;
+  Ok(rows.filter_map(Result::ok).collect())
+}
+
+#[tauri::command(async)]
+pub fn unnamed_heads(state: State<'_, AppState>, limit: i64) -> CmdResult<Vec<GroupHead>> {
+  let conn = state.db.lock().map_err(err)?;
+  let mut stmt = conn
+    .prepare(
+      "SELECT cluster, COUNT(*) c, (SELECT g.id FROM faces g WHERE g.cluster = f.cluster AND g.state = 0 ORDER BY g.score DESC LIMIT 1)
+       FROM faces f WHERE state = 0 AND cluster IS NOT NULL GROUP BY cluster HAVING c > 1 ORDER BY c DESC, MAX(score) DESC LIMIT ?1",
+    )
+    .map_err(err)?;
+  let rows = stmt.query_map([limit], |r| Ok(GroupHead { group: r.get(0)?, count: r.get(1)?, cover: r.get(2)? })).map_err(err)?;
+  Ok(rows.filter_map(Result::ok).collect())
+}
+
 /// "Ignore": the face is hidden from People (Picasa's Ignore / Hide face). `false` brings it back.
 #[tauri::command(async)]
 pub fn ignore_faces(state: State<'_, AppState>, faces: Vec<i64>, ignore: bool) -> CmdResult<()> {
@@ -970,5 +1192,60 @@ mod tests {
       assert!((q[2] * q[3] - 0.12).abs() < 1e-6);
     }
     assert_eq!(rotate_rect(r, 6), [0.4, 0.1, 0.4, 0.3]);
+  }
+  /// A face signature near `base`, nudged by `k` (unit length, like the model's).
+  fn near(base: &[f32], k: usize, amount: f32) -> Vec<f32> {
+    let mut v: Vec<f32> = base.iter().enumerate().map(|(i, x)| x + amount * (((i * 7 + k * 13) % 11) as f32 - 5.0) / 5.0).collect();
+    let n = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    v.iter_mut().for_each(|x| *x /= n);
+    v
+  }
+
+  #[test]
+  fn regrouping_keeps_look_alikes_apart() {
+    // Two people whose average faces are fairly alike (0.4), ten pictures each, plus a stranger.
+    let a: Vec<f32> = (0..128).map(|i| if i < 64 { 1.0 } else { 0.0 }).collect();
+    let b: Vec<f32> = (0..128).map(|i| if i < 26 || (64..102).contains(&i) { 1.0 } else { 0.0 }).collect();
+    let c: Vec<f32> = (0..128).map(|i| if i >= 110 { 1.0 } else { 0.0 }).collect();
+    let mut embs: Vec<Vec<f32>> = (0..10).map(|k| near(&a, k, 0.04)).collect();
+    embs.extend((0..10).map(|k| near(&b, k + 20, 0.04)));
+    embs.push(near(&c, 3, 0.0));
+    let refs: Vec<&[f32]> = embs.iter().map(|e| e.as_slice()).collect();
+    let mut solo = vec![false; refs.len()];
+    let l = whispers(&refs, &solo);
+    assert!(l[..10].iter().all(|x| *x == l[0]), "{l:?}");
+    assert!(l[10..20].iter().all(|x| *x == l[10]), "{l:?}");
+    assert_ne!(l[0], l[10]);
+    assert!(l[..20].iter().all(|x| *x != l[20]), "the stranger stays alone");
+    // A face taken out of its group stays on its own.
+    solo[3] = true;
+    let l = whispers(&refs, &solo);
+    assert_eq!(l[3], 3);
+    assert!(l[..10].iter().enumerate().all(|(i, x)| i == 3 || *x == l[0]));
+  }
+  #[test]
+  #[ignore]
+  fn regroup_speed() {
+    // cargo test --release --lib regroup_speed -- --ignored --nocapture
+    let n = 40_000;
+    let mut seed: u64 = 7;
+    let embs: Vec<Vec<f32>> = (0..n)
+      .map(|_| {
+        let v: Vec<f32> = (0..128)
+          .map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % 1000) as f32 / 1000.0 - 0.5
+          })
+          .collect();
+        let l = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        v.iter().map(|x| x / l).collect()
+      })
+      .collect();
+    let refs: Vec<&[f32]> = embs.iter().map(|e| e.as_slice()).collect();
+    let t = std::time::Instant::now();
+    whispers(&refs, &vec![false; n]);
+    eprintln!("{n} faces regrouped in {:?}", t.elapsed());
   }
 }

@@ -86,7 +86,10 @@ function useEditStack(id: number | null) {
   useEffect(() => {
     if (id == null || edits.length) return setSaved(false);
     let live = true;
-    api.savedOriginals([id]).then((r) => live && setSaved(r.includes(id)), () => live && setSaved(false));
+    api.savedOriginals([id]).then(
+      (r) => live && setSaved(r.includes(id)),
+      () => live && setSaved(false),
+    );
     return () => {
       live = false;
     };
@@ -247,11 +250,11 @@ export default function EditView({ active }: { active: boolean }) {
       else if (e.key === "Escape") backToLibrary();
       else if (e.key === "ArrowRight" && i < seq.length - 1) editorGo(seq[i + 1], 1);
       else if (e.key === "ArrowLeft" && i > 0) editorGo(seq[i - 1], -1);
-      else if (mod(e) && e.shiftKey && e.key.toLowerCase() === "z") stack.redo(); // ⇧⌘Z on Mac
+      else if (mod(e) && e.shiftKey && e.key.toLowerCase() === "z")
+        stack.redo(); // ⇧⌘Z on Mac
       else if (mod(e) && e.key.toLowerCase() === "z") {
         if (!editorUndoDelete()) stack.undo();
-      }
-      else if (mod(e) && e.key.toLowerCase() === "y") stack.redo();
+      } else if (mod(e) && e.key.toLowerCase() === "y") stack.redo();
       else return;
       e.preventDefault();
     };
@@ -270,7 +273,8 @@ export default function EditView({ active }: { active: boolean }) {
   editorPending.effect = tool?.kind === "effect" && id != null && toolPic.current === id ? { id, edit: tool.edit } : null;
 
   if (id == null) return null;
-  if (officeKind != null) return <OfficeEditor id={id} kind={officeKind as 0 | 1 | 2} photo={photo} active={active} caption={<CaptionBar photo={photo} />} onBack={backToLibrary} />;
+  if (officeKind != null)
+    return <OfficeEditor id={id} kind={officeKind as 0 | 1 | 2} photo={photo} active={active} caption={<CaptionBar photo={photo} />} onBack={backToLibrary} />;
   if (isPdf) return <PdfEditor id={id} photo={photo} active={active} caption={<CaptionBar photo={photo} />} onBack={backToLibrary} />;
   if (isVideo) {
     return (
@@ -350,7 +354,15 @@ export default function EditView({ active }: { active: boolean }) {
   return (
     <>
       {tool?.kind === "crop" ? (
-        <CropPanel id={id} dims={turnedDims(uprightDims(photo, id), render(stack.edits).rotate)} turn={render(stack.edits).rotate} tool={tool} setTool={setTool} onApply={applyTool} onCancel={() => setTool(null)} />
+        <CropPanel
+          id={id}
+          dims={turnedDims(uprightDims(photo, id), render(stack.edits).rotate)}
+          turn={render(stack.edits).rotate}
+          tool={tool}
+          setTool={setTool}
+          onApply={applyTool}
+          onCancel={() => setTool(null)}
+        />
       ) : tool && PIXEL_TOOLS.has(tool.kind) ? (
         <PixelToolPanel tool={tool as PixelTool} setTool={setTool} onApply={applyTool} onCancel={() => setTool(null)} />
       ) : tool?.kind === "effect" ? (
@@ -383,8 +395,7 @@ export default function EditView({ active }: { active: boolean }) {
   );
 }
 
-const fmtBytes = (n: number) =>
-  n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(2)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+const fmtBytes = (n: number) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(2)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const hideBroken = (e: React.SyntheticEvent<HTMLImageElement>) => (e.currentTarget.style.visibility = "hidden");
 
 /** Left panel for movies: there are no effects to apply, so it offers the file itself. */
@@ -459,7 +470,7 @@ function VideoStage({ id, photo, active }: { id: number; photo: Photo | null; ac
 function uprightDims(photo: Photo | null, id: number): [number, number] | null {
   if (!photo?.width || !photo.height) return null;
   const a = aspectCache.get(id);
-  const sideways = a != null && (a < 1) !== (photo.width < photo.height);
+  const sideways = a != null && a < 1 !== photo.width < photo.height;
   return sideways ? [photo.height, photo.width] : [photo.width, photo.height];
 }
 
@@ -546,8 +557,8 @@ function Stage({
   const mode = useStore((s) => s.compare);
   const pin = useStore((s) => s.comparePin);
   const pinEdits = useStore((s) => (pin != null ? s.edits.get(pin) : undefined));
-  // AA: the pinned picture on the left (once you've moved on to another one).
-  const pair = mode === "aa" && pin != null && pin !== id ? pin : null;
+  // AA: the pinned picture on the left at once; the right side follows as you move to others.
+  const pair = mode === "aa" && pin != null ? pin : null;
   const compare = !tool && (mode === "ab" || pair != null);
   const pinPreview = usePixelPreview(pair ?? id, pinEdits ?? [], pair != null);
   const halfW = compare ? (stage.w - STAGE_PAD) / 2 : stage.w;
@@ -592,13 +603,10 @@ function Stage({
     const el = boxRef.current;
     const to = el.getBoundingClientRect();
     const from = flight.from;
-    const anim = el.animate(
-      [
-        { transform: `translate(${from.x - to.left}px, ${from.y - to.top}px) scale(${from.w / to.width}, ${from.h / to.height})` },
-        { transform: "none" },
-      ],
-      { duration: 230, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
-    );
+    const anim = el.animate([{ transform: `translate(${from.x - to.left}px, ${from.y - to.top}px) scale(${from.w / to.width}, ${from.h / to.height})` }, { transform: "none" }], {
+      duration: 230,
+      easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+    });
     anim.onfinish = anim.oncancel = () => endFlight();
   }, [flight?.nonce, box != null, active]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -661,7 +669,7 @@ function Stage({
   const zoomStep = useCallback(
     (dir: 1 | -1) =>
       setZoom((cur) => {
-        const z = dir > 0 ? ZOOMS.find((v) => v > cur.z + 0.01) ?? cur.z : [...ZOOMS].reverse().find((v) => v < cur.z - 0.01) ?? 1;
+        const z = dir > 0 ? (ZOOMS.find((v) => v > cur.z + 0.01) ?? cur.z) : ([...ZOOMS].reverse().find((v) => v < cur.z - 0.01) ?? 1);
         return clampPan({ z, x: (cur.x * z) / cur.z, y: (cur.y * z) / cur.z });
       }),
     [clampPan],
@@ -822,52 +830,52 @@ function Stage({
       }}
     >
       <div className="zoom-layer" style={placed.z > 1 ? { transform: `translate(${placed.x}px, ${placed.y}px) scale(${placed.z})` } : undefined}>
-      {before && pair == null && (
-        <div className="edit-photo before" style={{ left: before.x, top: before.y, width: before.w, height: before.h }}>
-          <img src={thumbUrl(id)} alt="" draggable={false} />
-          <img className="full ready" src={photoUrl(id)} alt="" draggable={false} />
-          <span className="compare-label">Before</span>
-        </div>
-      )}
-      {pair != null && stage.w > 0 && (
-        <div className="aa-pane" style={{ width: halfW }}>
-          <img src={pinPreview ?? thumbUrl(pair)} alt="" draggable={false} />
-          <span className="compare-label">Pinned</span>
-        </div>
-      )}
-      {box && compare && (
-        <span className="compare-label after" style={{ left: box.x + 8, top: box.y + box.h - 26 }}>
-          {pair != null ? "This picture" : "After"}
-        </span>
-      )}
-      {box && (
-        <div ref={boxRef} className={`edit-photo${frameClass}`} style={{ left: box.x, top: box.y, width: box.w, height: box.h, transformOrigin: "0 0" }}>
-          {preview || standIn ? (
-            // Pixel effects: a canvas rendering of the whole edit stack (crop, rotation and filters included).
-            <img className="pixel-preview" src={(preview ?? standIn)!} style={heldStyle} alt="" draggable={false} />
-          ) : (
-            <div style={inner}>
-              <img src={thumbUrl(id)} style={imgStyle} alt="" draggable={false} />
-              <img key={id} className={`full${fullReady ? " ready" : ""}`} src={photoUrl(id)} style={imgStyle} onLoad={() => setFullReady(true)} alt="" draggable={false} />
-            </div>
-          )}
-          {(!tool || PIXEL_TOOLS.has(tool.kind)) && <Overlays r={r} drawn={!!preview} />}
-          {!tool && <FaceLayer id={id} r={r} />}
-          {tool?.kind === "neutral" && (
-            <div
-              className="neutral-layer"
-              onMouseDown={(e) => {
-                e.stopPropagation();
-                const b = e.currentTarget.getBoundingClientRect();
-                onNeutral((e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height);
-              }}
-            />
-          )}
-          {tool && PIXEL_TOOLS.has(tool.kind) && <PixelToolOverlay tool={tool as PixelTool} setTool={setTool} />}
-          {tool?.kind === "straighten" && <div className="straighten-grid" />}
-          {tool?.kind === "crop" && !tool.preview && box && <CropOverlay tool={tool} setTool={setTool} aspect={box.w / box.h} />}
-        </div>
-      )}
+        {before && pair == null && (
+          <div className="edit-photo before" style={{ left: before.x, top: before.y, width: before.w, height: before.h }}>
+            <img src={thumbUrl(id)} alt="" draggable={false} />
+            <img className="full ready" src={photoUrl(id)} alt="" draggable={false} />
+            <span className="compare-label">Before</span>
+          </div>
+        )}
+        {pair != null && stage.w > 0 && (
+          <div className="aa-pane" style={{ width: halfW }}>
+            <img src={pinPreview ?? thumbUrl(pair)} alt="" draggable={false} />
+            <span className="compare-label">Pinned</span>
+          </div>
+        )}
+        {box && compare && (
+          <span className="compare-label after" style={{ left: box.x + 8, top: box.y + box.h - 26 }}>
+            {pair == null ? "After" : pair === id ? "Now go to another picture (← → or the strip) to compare" : "This picture"}
+          </span>
+        )}
+        {box && (
+          <div ref={boxRef} className={`edit-photo${frameClass}`} style={{ left: box.x, top: box.y, width: box.w, height: box.h, transformOrigin: "0 0" }}>
+            {preview || standIn ? (
+              // Pixel effects: a canvas rendering of the whole edit stack (crop, rotation and filters included).
+              <img className="pixel-preview" src={(preview ?? standIn)!} style={heldStyle} alt="" draggable={false} />
+            ) : (
+              <div style={inner}>
+                <img src={thumbUrl(id)} style={imgStyle} alt="" draggable={false} />
+                <img key={id} className={`full${fullReady ? " ready" : ""}`} src={photoUrl(id)} style={imgStyle} onLoad={() => setFullReady(true)} alt="" draggable={false} />
+              </div>
+            )}
+            {(!tool || PIXEL_TOOLS.has(tool.kind)) && <Overlays r={r} drawn={!!preview} />}
+            {!tool && <FaceLayer id={id} r={r} />}
+            {tool?.kind === "neutral" && (
+              <div
+                className="neutral-layer"
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  const b = e.currentTarget.getBoundingClientRect();
+                  onNeutral((e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height);
+                }}
+              />
+            )}
+            {tool && PIXEL_TOOLS.has(tool.kind) && <PixelToolOverlay tool={tool as PixelTool} setTool={setTool} />}
+            {tool?.kind === "straighten" && <div className="straighten-grid" />}
+            {tool?.kind === "crop" && !tool.preview && box && <CropOverlay tool={tool} setTool={setTool} aspect={box.w / box.h} />}
+          </div>
+        )}
       </div>
       {zoom.z > 1 && (
         <button className="zoom-badge" title="Fit to window (0)" onMouseDown={(e) => e.stopPropagation()} onClick={() => setZoom(FIT)}>
@@ -932,11 +940,7 @@ function FaceLayer({ id, r }: { id: number; r: ReturnType<typeof render> }) {
     window.addEventListener("mouseup", up);
   };
   return (
-    <div
-      className={`face-layer${drawFace ? " drawing" : ""}`}
-      onMouseDown={onDown}
-      onDoubleClick={(e) => drawFace && e.stopPropagation()}
-    >
+    <div className={`face-layer${drawFace ? " drawing" : ""}`} onMouseDown={onDown} onDoubleClick={(e) => drawFace && e.stopPropagation()}>
       {show &&
         faces.map((f) => (
           <div key={f.id} className={`face-box${hover?.id === f.id ? " hot" : ""}${f.state === 2 ? " suggested" : ""}`} style={box(f.x, f.y, f.w, f.h)}>
@@ -953,12 +957,8 @@ function FaceLayer({ id, r }: { id: number; r: ReturnType<typeof render> }) {
 function Overlays({ r, drawn = false }: { r: ReturnType<typeof render>; drawn?: boolean }) {
   return (
     <>
-      {!drawn && r.vignette > 0 && (
-        <div className="fx-overlay" style={{ background: `radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,${r.vignette}) 100%)` }} />
-      )}
-      {!drawn && r.overlays.includes("gradTint") && (
-        <div className="fx-overlay" style={{ background: "linear-gradient(rgba(255,140,40,0.35), rgba(255,140,40,0) 60%)" }} />
-      )}
+      {!drawn && r.vignette > 0 && <div className="fx-overlay" style={{ background: `radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,${r.vignette}) 100%)` }} />}
+      {!drawn && r.overlays.includes("gradTint") && <div className="fx-overlay" style={{ background: "linear-gradient(rgba(255,140,40,0.35), rgba(255,140,40,0) 60%)" }} />}
       {!drawn && r.overlays.includes("cinemascope") && (
         <div className="fx-overlay" style={{ background: "linear-gradient(#000 12%, transparent 12%, transparent 88%, #000 88%)" }} />
       )}
@@ -1045,9 +1045,15 @@ function EditPanel({
                   key={e}
                   className="fix-btn"
                   disabled={def.todo || disabled}
-                  title={def.todo ? `${def.label}
-Coming soon` : EFFECT_TIPS[e] ? `${def.label}
-${EFFECT_TIPS[e]}` : def.label}
+                  title={
+                    def.todo
+                      ? `${def.label}
+Coming soon`
+                      : EFFECT_TIPS[e]
+                        ? `${def.label}
+${EFFECT_TIPS[e]}`
+                        : def.label
+                  }
                   onClick={() => onEffect(e)}
                 >
                   <span className="ico">
@@ -1081,7 +1087,12 @@ ${EFFECT_TIPS[e]}` : def.label}
             const r = render([{ op: e }]);
             const count = stack.edits.filter((x) => x.op === e).length;
             return (
-              <div key={e} className={`fx-tile${def.todo ? " todo" : ""}`} title={def.todo ? `${def.label} — coming soon` : def.label} onClick={() => !def.todo && !disabled && onEffect(e)}>
+              <div
+                key={e}
+                className={`fx-tile${def.todo ? " todo" : ""}`}
+                title={def.todo ? `${def.label} — coming soon` : def.label}
+                onClick={() => !def.todo && !disabled && onEffect(e)}
+              >
                 <div className="preview">
                   <img src={thumbUrl(id)} style={{ filter: r.filter || undefined }} alt="" />
                   <Overlays r={r} />
@@ -1094,7 +1105,12 @@ ${EFFECT_TIPS[e]}` : def.label}
         </div>
       )}
       <div className="undo-row">
-        <button className="tbtn" disabled={!stack.canUndo} onClick={stack.undo} title={stack.edits.length || !stack.saved ? "Ctrl+Z" : "Put the original back, with its edits (File › Undo Save)"}>
+        <button
+          className="tbtn"
+          disabled={!stack.canUndo}
+          onClick={stack.undo}
+          title={stack.edits.length || !stack.saved ? "Ctrl+Z" : "Put the original back, with its edits (File › Undo Save)"}
+        >
           {stack.edits.length ? `Undo ${lastLabel}` : stack.saved ? "Undo Save" : "Undo"}
         </button>
         <button className="tbtn" disabled={!stack.canRedo} onClick={stack.redo} title="Ctrl+Y">
@@ -1133,15 +1149,20 @@ function EffectPanel({ edit, onChange, onApply, onCancel }: { edit: Edit; onChan
         ) : (
           <label key={p.key} className="tool-field">
             {p.label}
-            <input type="range" className="slider" min={p.min ?? 0} max={1} step={0.01} value={(edit[p.key] as number | undefined) ?? p.def} onChange={(e) => set(p, Number(e.target.value))} />
+            <input
+              type="range"
+              className="slider"
+              min={p.min ?? 0}
+              max={1}
+              step={0.01}
+              value={(edit[p.key] as number | undefined) ?? p.def}
+              onChange={(e) => set(p, Number(e.target.value))}
+            />
           </label>
         ),
       )}
       <div className="tool-buttons">
-        <button
-          className="tbtn"
-          onClick={() => onChange({ op: edit.op, ...Object.fromEntries((def.params ?? []).map((p) => [p.key, p.def])) })}
-        >
+        <button className="tbtn" onClick={() => onChange({ op: edit.op, ...Object.fromEntries((def.params ?? []).map((p) => [p.key, p.def])) })}>
           Reset
         </button>
         <div className="row">

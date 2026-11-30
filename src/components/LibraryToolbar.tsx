@@ -148,7 +148,8 @@ export default function LibraryToolbar() {
   };
   const pick = (tag: string) => {
     const words = query.trimEnd().split(/\s+/);
-    words[words.length - 1] = tag;
+    // Only pictures with this tag (not file names that happen to contain the word).
+    words[words.length - 1] = /\s/.test(tag) ? `tag:"${tag}"` : `tag:${tag}`;
     const q = words.join(" ");
     runSearch(q);
     setSuggestions([]);
@@ -202,15 +203,15 @@ export default function LibraryToolbar() {
             <StarIcon />
           </button>
           <button className={`tbtn icon${facesOnly ? " pressed" : ""}`} title="Show only photos with faces" onClick={() => setFacesOnly(!facesOnly)}>
-            <PersonIcon />
+            <PersonIcon size={16} />
+          </button>
+          <button className={`tbtn icon${geoOnly ? " pressed" : ""}`} title="Show only geotagged photos" onClick={() => setGeoOnly(!geoOnly)}>
+            <PinIcon size={16} />
           </button>
           <button className={`tbtn icon${videoOnly ? " pressed" : ""}`} title="Show only movies" onClick={() => setVideoOnly(!videoOnly)}>
             <MovieIcon />
           </button>
           <DocFilterMenu />
-          <button className={`tbtn icon${geoOnly ? " pressed" : ""}`} title="Show only geotagged photos" onClick={() => setGeoOnly(!geoOnly)}>
-            <PinIcon />
-          </button>
           <span className="date-filter-icon" title="Show only pictures from a recent time">
             <CalendarIcon />
           </span>
