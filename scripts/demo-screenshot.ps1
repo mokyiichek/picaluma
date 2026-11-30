@@ -44,6 +44,9 @@ Remove-Item $lib -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $lib | Out-Null
 # No face-model download prompt in the shot (People isn't part of the demo).
 '{ "faceModelsDeclined": true }' | Out-File -Encoding ascii (Join-Path $lib 'settings.json')
+# An (empty) library file already there: Picaluma doesn't add the system Pictures folder, which
+# would put the computer's own pictures in the shot. Only the demo folder is watched.
+New-Item -ItemType File (Join-Path $lib 'library.db') | Out-Null
 $env:PICALUMA_DATA_DIR = $lib
 # Isolated sandbox: its own web-view profile too, so the user's window settings (thumbnail size,
 # panels) are neither used nor changed.
