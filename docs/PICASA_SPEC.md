@@ -165,7 +165,7 @@ Reset Faces · Properties Alt+Enter. ✅ Move/Copy to Folder, Move to New Folder
 **Folder** (right-click tree row or folder header): Edit Folder Description… · Select All
 Pictures Ctrl+A · Clear Selection Ctrl+D · Invert Selection Ctrl+I · Move to Collection ▸ ·
 Refresh Thumbnails · Sort Folder By ▸ · Hide Folder · Locate on Disk Ctrl+Enter · Remove from
-Picasa… · Move Folder… · Delete Folder… · Upload… · Export as HTML Page… · Add name tags. ✅ (Rename/Move/Delete Folder, HTML export, Print Contact Sheet ✅; sorting lives in the toolbar ▾; Hide ⬜)
+Picasa… · Move Folder… · Delete Folder… · Upload… · Export as HTML Page… · Add name tags. ✅ (Rename/Move/Delete Folder, HTML export, Print Contact Sheet ✅; sorting lives in the toolbar ▾; Hide Folder ✅ — hidden folders sit in a closed "Hidden Folders" group at the bottom of the folder list; right-click it to Add a Password / Change Password / Remove Password; Unhide Folder puts one back)
 
 ## 11. Crop and Straighten
 

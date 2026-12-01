@@ -197,6 +197,10 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
   if !has_col("folders", "unseen")? {
     conn.execute_batch("ALTER TABLE folders ADD COLUMN unseen INTEGER NOT NULL DEFAULT 0")?;
   }
+  // v0.7.63: Folder › Hide Folder (shown under Hidden Folders, optionally behind a password).
+  if !has_col("folders", "hidden")? {
+    conn.execute_batch("ALTER TABLE folders ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")?;
+  }
   // v0.7.1: online-only cloud files (OneDrive / Synology / Dropbox placeholders, Google Drive
   // streaming). They're listed but never read in the background, so scanning doesn't download them.
   if !has("cloud")? {

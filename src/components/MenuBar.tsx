@@ -33,6 +33,7 @@ import { copyPicture, folderIds, trayIds } from "../share";
 import { checkForUpdates } from "./AboutDialog";
 import { openWebsite, reportProblem } from "./ShortcutsDialog";
 import { confirmAsk } from "../dialogs";
+import { hideFolders } from "../hiddenFolders";
 
 export interface MenuEntry {
   label: string;
@@ -170,6 +171,7 @@ function useMenus(): [string, MenuEntry[]][] {
         sep,
         { label: "Refresh Thumbnails", action: () => api.rescan() },
         sep,
+        { label: currentFolder?.hidden ? "Unhide Folder" : "Hide Folder", action: currentFolder ? () => hideFolders([currentFolder.id], !currentFolder.hidden) : undefined },
         { label: "Locate on Disk", action: currentFolder ? () => revealItemInDir(currentFolder.path) : undefined },
         {
           label: "Remove from Picaluma...",

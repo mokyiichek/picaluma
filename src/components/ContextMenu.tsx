@@ -28,6 +28,7 @@ import {
 import { recordEdits } from "../undo";
 import { copyPicture } from "../share";
 import { askText, confirmAsk, notify } from "../dialogs";
+import { addHiddenPassword, changeHiddenPassword, hideFolders, removeHiddenPassword, toggleHiddenFolders } from "../hiddenFolders";
 
 const sep: MenuEntry = { label: "", sep: true };
 
@@ -101,7 +102,7 @@ export default function ContextMenu() {
   const personId = menu.kind === "person" ? menu.personId! : menu.kind === "folder" && isPersonId(menu.folderId!) ? PERSON_BASE - menu.folderId! : null;
   const albumId = menu.kind === "album" ? menu.albumId! : menu.kind === "folder" && menu.folderId! < 0 && personId == null && projectId == null ? -menu.folderId! : null;
   const entries =
-    menu.kind === "photo" ? photoEntries() : projectId != null ? projectEntries(projectId) : personId != null ? personEntries(personId) : albumId != null ? albumEntries(albumId) : folderEntries(menu.folderId!);
+    menu.kind === "hidden" ? hiddenEntries() : menu.kind === "photo" ? photoEntries() : projectId != null ? projectEntries(projectId) : personId != null ? personEntries(personId) : albumId != null ? albumEntries(albumId) : folderEntries(menu.folderId!);
 
   return (
     <div className="menu-drop context" ref={ref} style={{ left: pos.x, top: pos.y, position: "fixed" }}>
@@ -278,6 +279,18 @@ The pictures stay where they are; only the name tags are removed.`, {
   ];
 }
 
+/** Right-click Hidden Folders: open or close it, and its password. */
+function hiddenEntries(): MenuEntry[] {
+  const s = useStore.getState();
+  const locked = !!s.snapshot?.hiddenPassword;
+  return [
+    { label: s.hiddenOpen ? "Close Hidden Folders" : "Show Hidden Folders", action: () => toggleHiddenFolders() },
+    sep,
+    locked ? { label: "Change Password...", action: changeHiddenPassword } : { label: "Add a Password...", action: addHiddenPassword },
+    { label: "Remove Password...", action: locked ? removeHiddenPassword : undefined },
+  ];
+}
+
 function folderEntries(folderId: number): MenuEntry[] {
   const s = useStore.getState();
   const folder = s.folderById.get(folderId);
@@ -297,6 +310,7 @@ function folderEntries(folderId: number): MenuEntry[] {
     { label: "Refresh Thumbnails", action: () => api.rescan() },
     { label: "Picture Collage...", action: photos.length > 1 ? () => s.setCollage(photos) : undefined },
     sep,
+    { label: folder?.hidden ? "Unhide Folder" : "Hide Folder", action: folder ? () => hideFolders([folderId], !folder.hidden) : undefined },
     { label: "Locate on Disk", shortcut: "Ctrl+Enter", action: folder ? () => revealItemInDir(folder.path) : undefined },
     {
       label: "Remove from Picaluma...",

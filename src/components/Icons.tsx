@@ -244,6 +244,17 @@ export const CloseIcon = (p: P) =>
     p,
   );
 
+export const LockIcon = (p: P) =>
+  svg(
+    p.size ?? 14,
+    <>
+      <path d="M8 10V7.5a4 4 0 0 1 8 0V10" fill="none" stroke="#6b7785" strokeWidth="2" />
+      <rect x="5" y="10" width="14" height="10" rx="2" fill="#c9a43a" stroke="#8f7322" strokeWidth="1" />
+      <circle cx="12" cy="15" r="1.6" fill="#5a4712" />
+    </>,
+    p,
+  );
+
 export const CollapseIcon = ({ open = true, ...p }: P & { open?: boolean }) =>
   svg(
     p.size ?? 14,

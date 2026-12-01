@@ -4268,3 +4268,22 @@ body.dragging-photos.copy-drag * {
 .gps-map-link:hover {
   text-decoration: underline;
 }
+
+/* Hidden Folders: a closed group at the bottom of the folder list (Folder › Hide Folder). */
+.tree-group.hidden-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 4px;
+  cursor: default;
+  border-top: 1px solid #dadada;
+}
+.tree-group.hidden-head:hover {
+  background: #e3edf7;
+}
+.tree-row.in-hidden {
+  padding-left: 34px;
+}
+.tree-row.in-hidden:not(.sel) .name {
+  color: #666;
+}

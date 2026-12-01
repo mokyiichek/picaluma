@@ -52,6 +52,11 @@ export function notify(text: string, kind: "info" | "warning" | "error" = "info"
   );
 }
 
+/** Asks for a password (typed as dots, not trimmed). Resolves null when cancelled. */
+export function askPassword(label: string, ok = "OK"): Promise<string | null> {
+  return new Promise((resolve) => useStore.getState().setTextPrompt({ label, value: "", ok, password: true, resolve }));
+}
+
 /** Asks for a line of text in Picaluma's own dialog. Resolves null when cancelled. */
 export function askText(label: string, value = "", ok = "OK"): Promise<string | null> {
   return new Promise((resolve) => useStore.getState().setTextPrompt({ label, value, ok, resolve }));

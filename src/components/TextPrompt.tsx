@@ -21,7 +21,7 @@ export default function TextPrompt() {
     useStore.getState().setTextPrompt(null);
     req.resolve(result);
   };
-  const ok = () => finish(value.trim());
+  const ok = () => finish(req.password ? value : value.trim());
 
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && finish(null)}>
@@ -32,6 +32,8 @@ export default function TextPrompt() {
             <input
               ref={input}
               value={value}
+              type={req.password ? "password" : "text"}
+              autoComplete="off"
               spellCheck={false}
               onChange={(e) => setValue(e.target.value)}
               onKeyDown={(e) => {

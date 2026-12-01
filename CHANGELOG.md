@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.63 — 2026-12-01
+
+- Hidden Folders, as in Picasa: right-click a folder (or the Folder menu) › Hide Folder. It moves to a closed "Hidden Folders" group at the bottom of the folder list and leaves the library, search and timeline. Click the group to show its folders; click again to hide them. Unhide Folder puts a folder back.
+- Hidden Folders password: right-click Hidden Folders › Add a Password, Change Password or Remove Password. With a password, the group asks for it every time it opens, and a lock shows next to it.
+- Documents filter: "All documents" is now "Only documents" and "Show everything" is now "Turn filter off", so it's clear which one shows only documents.
+
 ## 0.7.62 — 2026-12-01
 
 - People: faces are grouped again, much more carefully. Each face is linked only to its closest look-alikes, and groups form from those links. Different people (even look-alike children) no longer pile into one big group. Your existing faces are regrouped once, automatically.

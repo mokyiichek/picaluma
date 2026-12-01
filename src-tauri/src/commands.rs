@@ -43,6 +43,8 @@ pub struct FolderDto {
   stamp: u32,
   /// Has pictures added since the folder was last opened (shown in bold, as in Picasa).
   unseen: bool,
+  /// Folder › Hide Folder: listed under Hidden Folders instead of with the others.
+  hidden: bool,
 }
 
 #[derive(Serialize)]
@@ -85,6 +87,8 @@ pub struct Snapshot {
   people: Vec<crate::people::PersonDto>,
   faced: Vec<i64>,
   unnamed: i64,
+  /// Hidden Folders has a password (asked before they're shown).
+  hidden_password: bool,
 }
 
 #[derive(Serialize)]
@@ -156,7 +160,7 @@ struct Entry {
 fn build_snapshot(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
   let mut folders: Vec<FolderDto> = {
     let mut stmt = conn.prepare(
-      "SELECT id, name, path, description, date_min, date_max, updated, bytes, sort, sort_rev, date_set, place, music, unseen FROM folders
+      "SELECT id, name, path, description, date_min, date_max, updated, bytes, sort, sort_rev, date_set, place, music, unseen, hidden FROM folders
        WHERE photo_count > 0 ORDER BY updated DESC, name",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -177,6 +181,7 @@ fn build_snapshot(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
         photos: Vec::new(),
         stamp: 0,
         unseen: r.get::<_, i64>(13)? != 0,
+        hidden: r.get::<_, i64>(14)? != 0,
       })
     })?;
     rows.filter_map(Result::ok).collect()
@@ -263,7 +268,7 @@ fn build_snapshot(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
   let albums = load_albums(conn)?;
   let (people, faced, unnamed) = crate::people::snapshot(conn)?;
   let projects = load_projects(conn)?;
-  Ok(Snapshot { folders, albums, starred, geotagged, edits, total_photos: total, library_id, videos, pdfs, office, hidden, recent, projects, people, faced, unnamed })
+  Ok(Snapshot { folders, albums, starred, geotagged, edits, total_photos: total, library_id, videos, pdfs, office, hidden, recent, projects, people, faced, unnamed, hidden_password: hidden_password_hash(conn).is_some() })
 }
 fn load_albums(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<AlbumDto>> {
   let mut albums: Vec<AlbumDto> = {
@@ -926,6 +931,61 @@ pub fn prioritize_folder(app: AppHandle, id: i64) {
   std::thread::spawn(move || scanner::scan_folder_now(&app, id));
 }
 
+/// Folder › Hide Folder / Unhide Folder (Picasa keeps hidden folders under Hidden Folders).
+#[tauri::command(async)]
+pub fn hide_folders(state: State<'_, AppState>, ids: Vec<i64>, hide: bool) -> CmdResult<()> {
+  let mut conn = state.db.lock().map_err(err)?;
+  let tx = conn.transaction().map_err(err)?;
+  for id in ids {
+    tx.execute("UPDATE folders SET hidden = ?2 WHERE id = ?1", rusqlite::params![id, hide as i64]).map_err(err)?;
+  }
+  tx.commit().map_err(err)
+}
+
+fn hidden_password_hash(conn: &rusqlite::Connection) -> Option<String> {
+  conn.query_row("SELECT value FROM meta WHERE key = 'hidden_password'", [], |r| r.get::<_, String>(0)).ok().filter(|v| !v.is_empty())
+}
+
+/// "salt:hex(sha256(salt + password))".
+fn hash_password(salt: &str, password: &str) -> String {
+  use sha2::{Digest, Sha256};
+  let digest = Sha256::digest(format!("{salt}{password}").as_bytes());
+  let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+  format!("{salt}:{hex}")
+}
+
+fn password_matches(stored: &str, password: &str) -> bool {
+  stored.split_once(':').is_some_and(|(salt, _)| hash_password(salt, password) == stored)
+}
+
+/// Hidden Folders › the password asked before hidden folders are shown. True when it's right
+/// (or when there is no password).
+#[tauri::command(async)]
+pub fn check_hidden_password(state: State<'_, AppState>, password: String) -> CmdResult<bool> {
+  let conn = state.db.lock().map_err(err)?;
+  Ok(hidden_password_hash(&conn).is_none_or(|h| password_matches(&h, &password)))
+}
+
+/// Hidden Folders › Add / Change / Remove Password. `old` must match the current password;
+/// an empty `new` removes it.
+#[tauri::command(async)]
+pub fn set_hidden_password(state: State<'_, AppState>, old: String, new: String) -> CmdResult<()> {
+  let conn = state.db.lock().map_err(err)?;
+  if let Some(h) = hidden_password_hash(&conn) {
+    if !password_matches(&h, &old) {
+      return Err("That password isn't right.".into());
+    }
+  }
+  let value = if new.is_empty() {
+    String::new()
+  } else {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    hash_password(&format!("{nanos:x}"), &new)
+  };
+  conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('hidden_password', ?1)", [value]).map_err(err)?;
+  Ok(())
+}
+
 /// The user opened a folder: it's no longer bold.
 #[tauri::command(async)]
 pub fn folder_seen(state: State<'_, AppState>, id: i64) -> CmdResult<()> {
@@ -1243,5 +1303,21 @@ mod search_tests {
     assert_eq!(n("tag:\"Hong Kong\""), 1);
     assert_eq!(n("tag:4D2U b"), 1);
     assert_eq!(n("menu tag:4d2u"), 0);
+  }
+}
+
+#[cfg(test)]
+mod hidden_password_tests {
+  use super::{hash_password, password_matches};
+
+  /// Hidden Folders: only the same password opens it; the salt makes equal passwords differ.
+  #[test]
+  fn password_checks() {
+    let stored = hash_password("ab12", "s3cret");
+    assert!(password_matches(&stored, "s3cret"));
+    assert!(!password_matches(&stored, "S3cret"));
+    assert!(!password_matches(&stored, ""));
+    assert_ne!(stored, hash_password("cd34", "s3cret"));
+    assert!(!password_matches("garbage", "s3cret"));
   }
 }

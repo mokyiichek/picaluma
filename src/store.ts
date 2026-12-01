@@ -71,6 +71,8 @@ interface State {
   /** Picture › Hide, and View › Hidden Pictures. */
   hidden: Set<number>;
   showHidden: boolean;
+  /** Hidden Folders is open (expanded, and unlocked when it has a password). */
+  hiddenOpen: boolean;
   /** Albums › Recently Updated. */
   recent: Set<number>;
   recentOnly: boolean;
@@ -115,7 +117,7 @@ interface State {
   effects: boolean;
   optionsOpen: boolean;
   sidePanel: "props" | "tags" | "people" | "places";
-  contextMenu: { x: number; y: number; kind: "photo" | "folder" | "album" | "person" | "project"; folderId?: number; albumId?: number; personId?: number; projectId?: number } | null;
+  contextMenu: { x: number; y: number; kind: "photo" | "folder" | "album" | "person" | "project" | "hidden"; folderId?: number; albumId?: number; personId?: number; projectId?: number } | null;
   leftWidth: number;
   /** Left-panel sections, each opened/closed independently like Picasa's. */
   openSections: Record<Section, boolean>;
@@ -192,7 +194,7 @@ interface State {
   aboutOpen: boolean;
   /** Open confirmation dialog (confirmAsk) and text prompt (askText). */
   confirmReq: { title: string; text: string; ok: string; cancel?: string; danger: boolean; dontAskKey?: string; resolve: (yes: boolean) => void } | null;
-  textPrompt: { label: string; value: string; ok: string; resolve: (value: string | null) => void } | null;
+  textPrompt: { label: string; value: string; ok: string; password?: boolean; resolve: (value: string | null) => void } | null;
 
   loadSnapshot: () => Promise<void>;
   applySnapshot: (snapshot: Snapshot) => void;
@@ -236,6 +238,7 @@ interface State {
   setPeopleSort: (s: "name" | "amount" | "top") => void;
   selectFolderByPath: (path: string) => void;
   setShowHidden: (on: boolean) => void;
+  setHiddenOpen: (open: boolean) => void;
   setRecentOnly: (on: boolean) => void;
   holdSelection: () => void;
   clearHeld: () => void;
@@ -321,6 +324,7 @@ export const useStore = create<State>((set, get) => ({
   faced: new Set(),
   hidden: new Set(),
   showHidden: false,
+  hiddenOpen: false,
   recent: new Set(),
   recentOnly: false,
   held: [],
@@ -414,16 +418,21 @@ export const useStore = create<State>((set, get) => ({
     get().applySnapshot({
       ...snapshot,
       folders: snapshot.folders.map((f) => (f.photos.some((p) => gone.has(p)) ? { ...f, photos: f.photos.filter((p) => !gone.has(p)) } : f)),
+      hiddenFolders: snapshot.hiddenFolders?.map((f) => (f.photos.some((p) => gone.has(p)) ? { ...f, photos: f.photos.filter((p) => !gone.has(p)) } : f)),
       albums: snapshot.albums.map((a) => (a.photos.some((p) => gone.has(p)) ? { ...a, photos: a.photos.filter((p) => !gone.has(p)) } : a)),
     });
   },
 
-  applySnapshot: (snapshot) => {
+  applySnapshot: (fresh) => {
+    // Hidden folders live apart from the others: only Hidden Folders lists them.
+    const snapshot = fresh.folders.some((f) => f.hidden)
+      ? { ...fresh, folders: fresh.folders.filter((f) => !f.hidden), hiddenFolders: [...(fresh.hiddenFolders ?? []), ...fresh.folders.filter((f) => f.hidden)] }
+      : fresh;
     setLibraryTag(snapshot.libraryId);
-    setThumbStamps(snapshot.folders);
+    setThumbStamps([...snapshot.folders, ...(snapshot.hiddenFolders ?? [])]);
     const folderById = new Map<number, Folder>();
     const folderOfPhoto = new Map<number, number>();
-    for (const f of snapshot.folders) {
+    for (const f of [...snapshot.folders, ...(snapshot.hiddenFolders ?? [])]) {
       folderById.set(f.id, f);
       for (const p of f.photos) folderOfPhoto.set(p, f.id);
     }
@@ -682,6 +691,7 @@ export const useStore = create<State>((set, get) => ({
     } else set({ pendingFolderPath: path });
   },
   setShowHidden: (showHidden) => set({ showHidden }),
+  setHiddenOpen: (hiddenOpen) => set({ hiddenOpen }),
   setRecentOnly: (recentOnly) => set({ recentOnly, albumView: recentOnly ? null : get().albumView, personView: recentOnly ? null : get().personView }),
   holdSelection: () => {
     const { held, selected } = get();
@@ -919,12 +929,18 @@ export function selectAlbum(s: State): Album | undefined {
 // Memoised: folders + photos after applying search and the starred filter.
 let visCache: { key: unknown[]; value: VisibleFolder[] } | null = null;
 export function selectVisible(s: State): VisibleFolder[] {
-  const key = [s.snapshot, s.search, s.starredOnly, s.starredOnly ? s.starred : null, s.albumView, s.personView, s.projectView, s.geoOnly, s.videoOnly, s.docFilter, s.facesOnly, s.recentOnly, s.showHidden, s.hidden, s.dateFilter, s.folderView, s.folderSort, s.sortReverse, s.dupIds];
+  const key = [s.snapshot, s.search, s.starredOnly, s.starredOnly ? s.starred : null, s.albumView, s.personView, s.projectView, s.geoOnly, s.videoOnly, s.docFilter, s.facesOnly, s.recentOnly, s.showHidden, s.hidden, s.hiddenOpen, s.dateFilter, s.folderView, s.folderSort, s.sortReverse, s.dupIds];
   if (visCache && visCache.key.every((k, i) => k === key[i])) return visCache.value;
   const album = selectAlbum(s);
   const person = selectPerson(s);
   const project = selectProject(s);
-  const folders = project ? [projectAsFolder(project)] : person ? [personAsFolder(person)] : album ? [albumAsFolder(album)] : sortFolders(s.snapshot?.folders ?? [], s.folderView, s.folderSort, s.sortReverse);
+  const folders = project
+    ? [projectAsFolder(project)]
+    : person
+      ? [personAsFolder(person)]
+      : album
+        ? [albumAsFolder(album)]
+        : [...sortFolders(s.snapshot?.folders ?? [], s.folderView, s.folderSort, s.sortReverse), ...(s.hiddenOpen ? sortedHidden(s.snapshot?.hiddenFolders) : [])];
   const ids = s.search?.ids;
   const dups = s.dupIds;
   const value: VisibleFolder[] = [];
@@ -952,6 +968,12 @@ export function selectVisible(s: State): VisibleFolder[] {
   }
   visCache = { key, value };
   return value;
+}
+
+const NO_FOLDERS: Folder[] = [];
+/** Hidden Folders, by name (listed below the other folders when open). */
+export function sortedHidden(list: Folder[] | undefined): Folder[] {
+  return list?.length ? [...list].sort((a, b) => collator.compare(a.name, b.name)) : NO_FOLDERS;
 }
 
 export const pathParts = (p: string) => p.split(/[\\/]+/).filter(Boolean);

@@ -18,7 +18,7 @@ const PEOPLE_SORTS: ["name" | "amount" | "top", string][] = [
 
 /** The ▾ next to the view buttons: Picasa's folder sort order. */
 const DOC_FILTERS: [DocFilter, string][] = [
-  ["all", "All documents"],
+  ["all", "Only documents"],
   ["pdf", "PDF"],
   ["word", "Word documents"],
   ["excel", "Excel spreadsheets"],
@@ -42,7 +42,7 @@ function DocFilterMenu() {
     <span ref={ref} style={{ position: "relative", display: "flex" }}>
       <button
         className={`tbtn icon${filter || open ? " pressed" : ""}`}
-        title={label ? `Showing only: ${label}` : "Show only documents (PDF, Word, Excel, PowerPoint)"}
+        title={filter === "all" ? "Showing only documents" : label ? `Showing only: ${label}` : "Show only documents (PDF, Word, Excel, PowerPoint)"}
         onClick={() => setOpen(!open)}
       >
         <DocIcon />
@@ -56,7 +56,7 @@ function DocFilterMenu() {
           ))}
           <div className="menu-sep" />
           <div className={`menu-item${filter ? "" : " disabled"}`} onMouseDown={() => filter && (setFilter(null), setOpen(false))}>
-            Show everything
+            Turn filter off
           </div>
         </div>
       )}

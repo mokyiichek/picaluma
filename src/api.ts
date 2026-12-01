@@ -22,6 +22,8 @@ export interface Folder {
   stamp?: number;
   /** Has pictures added since the folder was last opened (shown in bold, as in Picasa). */
   unseen?: boolean;
+  /** Folder › Hide Folder: listed under Hidden Folders. */
+  hidden?: boolean;
 }
 
 export interface Album {
@@ -118,6 +120,10 @@ export interface Snapshot {
   /** Photos with faces (Faces filter). */
   faced: number[];
   unnamed: number;
+  /** Hidden folders (split off from `folders` when the snapshot arrives). */
+  hiddenFolders?: Folder[];
+  /** Hidden Folders has a password. */
+  hiddenPassword?: boolean;
 }
 
 export interface Photo {
@@ -372,6 +378,9 @@ export const api = {
   suggest: (prefix: string) => invoke<TagCount[]>("suggest", { prefix }),
   openInDefaultApp: (path: string) => invoke<void>("open_in_default_app", { path }),
   excludeFolder: (path: string) => invoke<void>("exclude_folder", { path }),
+  hideFolders: (ids: number[], hide: boolean) => invoke<void>("hide_folders", { ids, hide }),
+  checkHiddenPassword: (password: string) => invoke<boolean>("check_hidden_password", { password }),
+  setHiddenPassword: (old: string, next: string) => invoke<void>("set_hidden_password", { old, new: next }),
   createAlbum: (name: string, ids: number[]) => invoke<number>("create_album", { name, ids }),
   albumAdd: (id: number, ids: number[]) => invoke<void>("album_add", { id, ids }),
   albumRemove: (id: number, ids: number[]) => invoke<void>("album_remove", { id, ids }),

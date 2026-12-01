@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { pathParts, Section, selectVisible, useStore } from "../store";
+import { pathParts, Section, selectVisible, sortedHidden, useStore } from "../store";
+import { toggleHiddenFolders } from "../hiddenFolders";
 import { fmtMonth } from "../format";
-import { CollageIcon, CollapseIcon, FolderIcon, MovieIcon, PersonIcon, PicturesIcon, StarIcon } from "./Icons";
+import { CollageIcon, CollapseIcon, FolderIcon, LockIcon, MovieIcon, PersonIcon, PicturesIcon, StarIcon } from "./Icons";
 import { api, faceUrl, type Album, type GroupHead, type Person, type Project } from "../api";
 import { fmtMB, offerFaceModels } from "../faceModels";
 
@@ -12,7 +13,8 @@ const NO_PROJECTS: Project[] = [];
 
 type Row =
   | { kind: "group"; label: string }
-  | { kind: "folder"; id: number; name: string; count: number; unseen?: boolean; depth?: number; key?: string; parent?: boolean }
+  | { kind: "hiddenHead"; count: number; open: boolean; locked: boolean }
+  | { kind: "folder"; id: number; name: string; count: number; unseen?: boolean; depth?: number; key?: string; parent?: boolean; inHidden?: boolean }
   | { kind: "dir"; name: string; depth: number; key: string };
 
 const ROW_H = 22;
@@ -258,10 +260,16 @@ function FolderTree() {
   const personView = useStore((s) => s.personView);
   const projectView = useStore((s) => s.projectView);
   const allFolders = useStore((s) => s.snapshot?.folders);
+  const hiddenFolders = useStore((s) => s.snapshot?.hiddenFolders);
+  const hiddenOpen = useStore((s) => s.hiddenOpen);
+  const hiddenLocked = useStore((s) => !!s.snapshot?.hiddenPassword);
   // In album and person view the grid shows the album, but the tree still lists every folder.
   const visible = useMemo(
-    () => (albumView != null || personView != null || projectView != null ? (allFolders ?? []).map((folder) => ({ folder, photos: folder.photos })) : filtered),
-    [albumView, personView, projectView, allFolders, filtered],
+    () =>
+      albumView != null || personView != null || projectView != null
+        ? [...(allFolders ?? []), ...(hiddenOpen ? sortedHidden(hiddenFolders) : [])].map((folder) => ({ folder, photos: folder.photos }))
+        : filtered,
+    [albumView, personView, projectView, allFolders, hiddenFolders, hiddenOpen, filtered],
   );
   const current = useStore((s) => s.currentFolderId);
   const selectFolder = useStore((s) => s.selectFolder);
@@ -273,10 +281,18 @@ function FolderTree() {
 
   const rows = useMemo(() => {
     const unseen = (f: { id: number; unseen?: boolean }) => !!f.unseen && !seenFolders.has(f.id);
+    const shown = visible.filter((v) => !v.folder.hidden);
+    // Hidden Folders: a closed group at the bottom of the list, as in Picasa.
+    const withHidden = (out: Row[]): Row[] => {
+      if (!hiddenFolders?.length) return out;
+      out.push({ kind: "hiddenHead", count: hiddenFolders.length, open: hiddenOpen, locked: hiddenLocked });
+      for (const { folder, photos } of visible) if (folder.hidden) out.push({ kind: "folder", id: folder.id, name: folder.name, count: photos.length, inHidden: true });
+      return out;
+    };
     const out: Row[] = [];
     if (view === "tree") {
       // Disk hierarchy below the folders' common parent. Parents without pictures appear as plain rows.
-      const parts = visible.map((v) => pathParts(v.folder.path));
+      const parts = shown.map((v) => pathParts(v.folder.path));
       let common = parts.length ? parts[0].length - 1 : 0;
       for (const p of parts) {
         let i = 0;
@@ -284,7 +300,7 @@ function FolderTree() {
         common = i;
       }
       const seen = new Map<string, Row>();
-      visible.forEach(({ folder, photos }, n) => {
+      shown.forEach(({ folder, photos }, n) => {
         const p = parts[n];
         for (let d = common; d < p.length; d++) {
           const key = p
@@ -306,11 +322,11 @@ function FolderTree() {
         }
       });
       // Hide everything under a collapsed row.
-      return out.filter((r) => r.kind === "group" || ![...collapsed].some((c) => r.key !== c && r.key!.startsWith(c + "/")));
+      return withHidden(out.filter((r) => r.kind === "group" || r.kind === "hiddenHead" || ![...collapsed].some((c) => r.key !== c && r.key!.startsWith(c + "/"))));
     }
     // Flat view: Picasa groups folders under "Updated <Month Year>" (or the date taken) headings.
     let last = "";
-    for (const { folder, photos } of visible) {
+    for (const { folder, photos } of shown) {
       const label = sort === "updated" ? `Updated ${fmtMonth(folder.updated)}` : sort === "created" ? fmtMonth(folder.dateMin) : "";
       if (label && label !== last) {
         out.push({ kind: "group", label });
@@ -318,8 +334,8 @@ function FolderTree() {
       }
       out.push({ kind: "folder", id: folder.id, name: folder.name, count: photos.length, unseen: unseen(folder) });
     }
-    return out;
-  }, [visible, view, sort, collapsed, seenFolders]);
+    return withHidden(out);
+  }, [visible, view, sort, collapsed, seenFolders, hiddenFolders, hiddenOpen, hiddenLocked]);
 
   const toggle = (key: string) =>
     setCollapsed((c) => {
@@ -364,6 +380,24 @@ function FolderTree() {
                 {r.label}
               </div>
             );
+          if (r.kind === "hiddenHead")
+            return (
+              <div
+                key={item.key}
+                className="tree-group hidden-head"
+                style={style}
+                title={r.open ? "Click to hide these folders again" : r.locked ? "Click and type the password to show hidden folders" : "Click to show hidden folders"}
+                onMouseDown={(e) => e.button === 0 && toggleHiddenFolders()}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  useStore.getState().openContextMenu({ x: e.clientX, y: e.clientY, kind: "hidden" });
+                }}
+              >
+                <CollapseIcon open={r.open} />
+                <span>Hidden Folders ({r.count.toLocaleString()})</span>
+                {r.locked && <LockIcon size={13} />}
+              </div>
+            );
           const indent = r.depth != null ? { paddingLeft: 6 + r.depth * 16 } : undefined;
           const twisty =
             r.depth != null ? (
@@ -388,7 +422,7 @@ function FolderTree() {
           return (
             <div
               key={item.key}
-              className={`tree-row${r.id === current ? " sel" : ""}${r.unseen ? " unseen" : ""}`}
+              className={`tree-row${r.id === current ? " sel" : ""}${r.unseen ? " unseen" : ""}${r.inHidden ? " in-hidden" : ""}`}
               data-drop-folder={r.id}
               style={{ ...style, ...indent }}
               onMouseDown={(e) => e.button === 0 && selectFolder(r.id)}
