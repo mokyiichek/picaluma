@@ -61,8 +61,17 @@ fn ext(path: &Path) -> String {
   path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
+/// Office's lock files while a document is open ("~$Budget.xls") and dot files such as the
+/// "._IMG_1234.jpg" copies macOS leaves on USB drives: never pictures or documents of their own.
+pub fn is_temp_file(path: &Path) -> bool {
+  path.file_name().map(|n| n.to_string_lossy()).is_some_and(|n| n.starts_with("~$") || n.starts_with('.'))
+}
+
 /// A file Picaluma shows with the current File Types settings.
 pub fn is_media(path: &Path) -> bool {
+  if is_temp_file(path) {
+    return false;
+  }
   let e = ext(path);
   match &*ENABLED.read().unwrap() {
     Some(set) => set.contains(e.as_str()),
@@ -202,6 +211,7 @@ mod tests {
     assert!(!is_media(Path::new("doc.pdf")));
     assert_eq!(kind("x/Plan.DOCX"), Kind::Office);
     assert!(is_media(Path::new("b.xlsx")));
+    assert!(!is_media(Path::new("~$有你市集27.0 final .xlsx")) && !is_media(Path::new("._IMG_1.jpg")));
     configure(&FileTypes { office: false, ..FileTypes::default() });
     assert!(!is_media(Path::new("b.xlsx")) && !is_media(Path::new("c.pptx")));
     configure(&FileTypes::default());

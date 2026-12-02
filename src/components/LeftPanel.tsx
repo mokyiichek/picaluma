@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { pathParts, Section, selectVisible, sortedHidden, useStore } from "../store";
 import { toggleHiddenFolders } from "../hiddenFolders";
+import { isPlainDoubleClick } from "../platform";
 import { fmtMonth } from "../format";
 import { CollageIcon, CollapseIcon, FolderIcon, LockIcon, MovieIcon, PersonIcon, PicturesIcon, StarIcon } from "./Icons";
 import { api, faceUrl, type Album, type GroupHead, type Person, type Project } from "../api";
@@ -353,10 +354,27 @@ function FolderTree() {
   const v = useVirtualizer({ count: rows.length, getScrollElement: () => scrollRef.current, estimateSize: () => ROW_H, overscan: 20 });
 
   // Keep the highlighted folder in view as the grid scrolls (Picasa's tree follows the grid).
+  // Opening Hidden Folders brings its folders into view (just enough, the list doesn't jump).
+  const wasOpen = useRef(hiddenOpen);
   useEffect(() => {
-    if (current == null) return;
+    if (hiddenOpen && !wasOpen.current && rows.length) {
+      const head = rows.findIndex((r) => r.kind === "hiddenHead");
+      const el = scrollRef.current;
+      const want = Math.min(head * ROW_H, (rows.length - 1) * ROW_H); // the head stays on screen
+      const bottom = rows.length * ROW_H;
+      if (el && bottom > el.scrollTop + el.clientHeight) glideList(el, Math.min(want, bottom - el.clientHeight));
+    }
+    wasOpen.current = hiddenOpen;
+  }, [hiddenOpen, rows]);
+
+  // Only when the folder changes: opening or closing Hidden Folders mustn't pull the list away.
+  const followed = useRef<number | null>(null);
+  useEffect(() => {
+    if (current == null || followed.current === current) return;
     const i = rowIndex.get(current);
-    if (i != null) v.scrollToIndex(i, { align: "auto" });
+    if (i == null) return;
+    followed.current = current;
+    v.scrollToIndex(i, { align: "auto" });
   }, [current, rowIndex]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onKey = (e: React.KeyboardEvent) => {
@@ -426,7 +444,7 @@ function FolderTree() {
               data-drop-folder={r.id}
               style={{ ...style, ...indent }}
               onMouseDown={(e) => e.button === 0 && selectFolder(r.id)}
-              onDoubleClick={() => useStore.getState().setFolderProps(r.id)}
+              onDoubleClick={(e) => isPlainDoubleClick(e) && useStore.getState().setFolderProps(r.id)}
               title="Double-click for Folder Properties"
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -445,4 +463,20 @@ function FolderTree() {
       </div>
     </div>
   );
+}
+
+/** Scrolls the folder list to `top` with a short glide (instantly with special effects off). */
+function glideList(el: HTMLElement, top: number) {
+  const from = el.scrollTop;
+  if (!useStore.getState().effects) {
+    el.scrollTop = top;
+    return;
+  }
+  const start = performance.now();
+  const step = (t: number) => {
+    const k = Math.min(1, (t - start) / 220);
+    el.scrollTop = from + (top - from) * (1 - Math.pow(1 - k, 3));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }

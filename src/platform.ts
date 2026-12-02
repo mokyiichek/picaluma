@@ -23,7 +23,10 @@ export function fmtShortcut(s: string): string {
   const key = parts.pop()!;
   const sym: Record<string, string> = { Ctrl: "⌘", Shift: "⇧", Alt: "⌥" };
   const order = ["Alt", "Shift", "Ctrl"];
-  const mods = order.filter((m) => parts.includes(m)).map((m) => sym[m]).join("");
+  const mods = order
+    .filter((m) => parts.includes(m))
+    .map((m) => sym[m])
+    .join("");
   const keyName: Record<string, string> = { Delete: "⌫", Backspace: "⌫", Enter: "↩", Left: "←", Right: "→", Esc: "⎋" };
   return mods + (keyName[key] ?? key);
 }
@@ -49,4 +52,15 @@ export function platformItem(label: string, shortcut?: string): { label: string;
   if (!isMac) return { label, shortcut };
   const l = MAC_LABELS[label] ?? label;
   return { label: l, shortcut: MAC_SHORTCUTS[l] ?? shortcut };
+}
+/** When the last right-click / two-finger click / Control-click happened. */
+let lastContextMenu = 0;
+if (typeof window !== "undefined") window.addEventListener("contextmenu", () => (lastContextMenu = performance.now()), true);
+
+/**
+ * A real double-click with the main button. On a Mac a two-finger click right after another
+ * click arrives as a double-click too, which opened Folder Properties (rename) by surprise.
+ */
+export function isPlainDoubleClick(e: { button: number; ctrlKey: boolean }): boolean {
+  return e.button === 0 && !e.ctrlKey && performance.now() - lastContextMenu > 800;
 }

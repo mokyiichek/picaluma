@@ -69,6 +69,12 @@ export default function ContextMenu() {
   const close = () => useStore.getState().openContextMenu(null);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x: 0, y: 0 });
+  // A Mac two-finger click (or Control-click) opens the menu on the press, so letting go lands
+  // on the item under the pointer, which used to pick it ("Rename Folder" out of nowhere). An item
+  // only acts on a press made inside the menu, or on a release well after the menu opened.
+  const openedAt = useRef(0);
+  const pressedInside = useRef(false);
+  const ready = () => pressedInside.current || performance.now() - openedAt.current > 500;
 
   useEffect(() => {
     if (!menu) return;
@@ -76,6 +82,8 @@ export default function ContextMenu() {
     // can deliver its mouse-down (and a focus change) after the menu event, which closed the menu
     // the moment it appeared.
     const opened = performance.now();
+    openedAt.current = opened;
+    pressedInside.current = false;
     const settled = () => performance.now() - opened > 350;
     const onDown = (e: MouseEvent) => settled() && !ref.current?.contains(e.target as Node) && close();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
@@ -105,8 +113,8 @@ export default function ContextMenu() {
     menu.kind === "hidden" ? hiddenEntries() : menu.kind === "photo" ? photoEntries() : projectId != null ? projectEntries(projectId) : personId != null ? personEntries(personId) : albumId != null ? albumEntries(albumId) : folderEntries(menu.folderId!);
 
   return (
-    <div className="menu-drop context" ref={ref} style={{ left: pos.x, top: pos.y, position: "fixed" }}>
-      {entries.map((e, i) => (e.sep ? <div key={i} className="menu-sep" /> : <Item key={i} e={e} close={close} bold={i === 0} />))}
+    <div className="menu-drop context" ref={ref} style={{ left: pos.x, top: pos.y, position: "fixed" }} onMouseDown={() => (pressedInside.current = true)}>
+      {entries.map((e, i) => (e.sep ? <div key={i} className="menu-sep" /> : <Item key={i} e={e} close={close} bold={i === 0} ready={ready} />))}
     </div>
   );
 }
@@ -311,6 +319,7 @@ function folderEntries(folderId: number): MenuEntry[] {
     { label: "Picture Collage...", action: photos.length > 1 ? () => s.setCollage(photos) : undefined },
     sep,
     { label: folder?.hidden ? "Unhide Folder" : "Hide Folder", action: folder ? () => hideFolders([folderId], !folder.hidden) : undefined },
+    sep,
     { label: "Locate on Disk", shortcut: "Ctrl+Enter", action: folder ? () => revealItemInDir(folder.path) : undefined },
     {
       label: "Remove from Picaluma...",

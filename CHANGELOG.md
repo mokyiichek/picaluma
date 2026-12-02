@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.64 — 2026-12-02
+
+- Office lock files (like "~$Budget.xls", made while a document is open) and macOS "._" copies are no longer listed. Ones already in the library are removed once.
+- Hidden Folders: clicking it or a folder inside it no longer makes the folder list jump away. Opening it slides its folders into view, and the folder you click stays highlighted.
+- Mac: a two-finger click (or Control-click) on a folder no longer opens Folder Properties or picks a menu item by itself.
+- Hide Folder has its own section in the folder menus.
+- Hiding a folder offers to protect Hidden Folders with a password while there's none, as Picasa did.
+- Edit › Undo / Redo work for Hide Folder and Unhide Folder.
+
 ## 0.7.63 — 2026-12-01
 
 - Hidden Folders, as in Picasa: right-click a folder (or the Folder menu) › Hide Folder. It moves to a closed "Hidden Folders" group at the bottom of the folder list and leaves the library, search and timeline. Click the group to show its folders; click again to hide them. Unhide Folder puts a folder back.

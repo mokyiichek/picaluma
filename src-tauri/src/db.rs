@@ -307,6 +307,24 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
   if !faces_has_solo {
     conn.execute_batch("ALTER TABLE faces ADD COLUMN solo INTEGER NOT NULL DEFAULT 0")?;
   }
+  // v0.7.64: Office lock files ("~$Budget.xls") and macOS "._" copies were listed as documents
+  // and pictures. They're skipped now; the ones already listed leave once.
+  let cleaned: bool = conn.prepare("SELECT 1 FROM meta WHERE key = 'temp_files_dropped'")?.exists([])?;
+  if !cleaned {
+    const TEMP: &str = "(name LIKE '~$%' OR name LIKE '.%')";
+    let folders: Vec<i64> = {
+      let mut stmt = conn.prepare(&format!("SELECT DISTINCT folder_id FROM photos WHERE {TEMP}"))?;
+      let rows = stmt.query_map([], |r| r.get(0))?;
+      rows.filter_map(Result::ok).collect()
+    };
+    if !folders.is_empty() {
+      conn.execute_batch(&format!("DELETE FROM photos_fts WHERE rowid IN (SELECT id FROM photos WHERE {TEMP}); DELETE FROM photos WHERE {TEMP};"))?;
+      for f in folders {
+        refresh_folder(conn, f)?;
+      }
+    }
+    conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('temp_files_dropped', '1')", [])?;
+  }
   // Edit › Undo of a delete keeps the deleted rows here until the app quits. Dropped at every
   // start: undo doesn't outlive the session, and the copies always match today's columns.
   conn.execute_batch(

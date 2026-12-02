@@ -1,4 +1,4 @@
-import { isMac, mod } from "../platform";
+import { isMac, isPlainDoubleClick, mod } from "../platform";
 import { CSSProperties, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { faceUrl, Folder, uiLog } from "../api";
@@ -341,8 +341,14 @@ export default function LibraryGrid() {
     const firstThumbRow = r.kind === "thumbs" ? lo : lo + 1 < rows.length ? lo + 1 : lo;
     const tr = rows[firstThumbRow];
     if (tr?.kind === "thumbs") topAnchor.current = { photo: tr.photos[0], delta: offsets[firstThumbRow] - el.scrollTop };
-    if (!gliding.current) useStore.getState().setCurrentFolder(r.kind === "head" ? r.folder.id : r.folderId);
-  }, [rows, offsets]);
+    if (gliding.current) return;
+    // At the very end the last folders can't reach the top: a folder clicked down there (Hidden
+    // Folders, say) stays highlighted while it's on screen, instead of the tree jumping away.
+    const st = useStore.getState();
+    const cur = st.currentFolderId != null ? headOfFolder.get(st.currentFolderId) : undefined;
+    if (cur != null && el.scrollTop >= el.scrollHeight - el.clientHeight - 2 && offsets[cur] < el.scrollTop + el.clientHeight) return;
+    st.setCurrentFolder(r.kind === "head" ? r.folder.id : r.folderId);
+  }, [rows, offsets, headOfFolder]);
 
   useEffect(() => {
     const id = requestAnimationFrame(onScroll);
@@ -500,10 +506,10 @@ const FolderHead = memo(function FolderHead({ folder, photos, top }: { folder: F
       <div className="title-row">
         {person?.cover != null ? <img className="face-ico head" src={faceUrl(person.cover)} alt="" /> : <FolderIcon size={34} />}
         <div style={{ minWidth: 0 }}>
-          <h2 title={person ? person.name : `${folder.path}\nDouble-click for Folder Properties`} onDoubleClick={() => useStore.getState().setFolderProps(folder.id)}>
+          <h2 title={person ? person.name : `${folder.path}\nDouble-click for Folder Properties`} onDoubleClick={(e) => isPlainDoubleClick(e) && useStore.getState().setFolderProps(folder.id)}>
             {folder.name}
           </h2>
-          <div className="date" onDoubleClick={() => useStore.getState().setFolderProps(folder.id)}>
+          <div className="date" onDoubleClick={(e) => isPlainDoubleClick(e) && useStore.getState().setFolderProps(folder.id)}>
             {person ? `${person.photos.length.toLocaleString()} pictures` : folder.place ? `${range} · ${folder.place}` : range}
           </div>
         </div>

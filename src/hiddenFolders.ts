@@ -1,6 +1,7 @@
 import { api } from "./api";
 import { askPassword, confirmAsk, notify } from "./dialogs";
 import { useStore } from "./store";
+import { pushUndo } from "./undo";
 
 /**
  * Picasa's Hidden Folders: Folder › Hide Folder moves a folder out of the folder list into the
@@ -27,22 +28,38 @@ function leaveHidden() {
   if (cur?.hidden && first != null) s.selectFolder(first);
 }
 
-/** Folder › Hide Folder / Unhide Folder. */
+/** Folder › Hide Folder / Unhide Folder (undoable). Hiding offers a password while there's none, as Picasa did. */
 export async function hideFolders(ids: number[], hide: boolean) {
   if (!ids.length) return;
-  if (
-    hide &&
-    !(await confirmAsk("Hide this folder?\n\nIt moves to Hidden Folders at the bottom of the folder list. Right-click Hidden Folders to add a password.", {
+  if (hide) {
+    const one = ids.length === 1 ? useStore.getState().folderById.get(ids[0])?.name : undefined;
+    const what = one ? `"${one}"` : `${ids.length} folders`;
+    const ok = await confirmAsk(`Hide ${what}?\n\nIt moves to Hidden Folders at the bottom of the folder list, out of the library and search, until Hidden Folders is opened.`, {
       ok: "Hide Folder",
       dontAskKey: "hideFolder",
-    }))
-  )
-    return;
+    });
+    if (!ok) return;
+  }
   try {
-    await api.hideFolders(ids, hide);
+    await applyHide(ids, hide);
   } catch (e) {
     return notify(String(e), "error");
   }
+  pushUndo({ label: hide ? "Hide Folder" : "Unhide Folder", undo: () => applyHide(ids, !hide), redo: () => applyHide(ids, hide) });
+  if (hide && !useStore.getState().snapshot?.hiddenPassword) {
+    const lock = await confirmAsk(
+      "Protect Hidden Folders with a password?\n\nThen Hidden Folders asks for it every time it opens. You can add, change or remove it later by right-clicking Hidden Folders.",
+      {
+        ok: "Set Password...",
+        cancel: "No Password",
+      },
+    );
+    if (lock) await addHiddenPassword();
+  }
+}
+
+async function applyHide(ids: number[], hide: boolean) {
+  await api.hideFolders(ids, hide);
   await useStore.getState().loadSnapshot();
   const s = useStore.getState();
   if (hide && !s.hiddenOpen && s.currentFolderId != null && ids.includes(s.currentFolderId)) {

@@ -172,6 +172,7 @@ function useMenus(): [string, MenuEntry[]][] {
         { label: "Refresh Thumbnails", action: () => api.rescan() },
         sep,
         { label: currentFolder?.hidden ? "Unhide Folder" : "Hide Folder", action: currentFolder ? () => hideFolders([currentFolder.id], !currentFolder.hidden) : undefined },
+        sep,
         { label: "Locate on Disk", action: currentFolder ? () => revealItemInDir(currentFolder.path) : undefined },
         {
           label: "Remove from Picaluma...",
@@ -268,7 +269,8 @@ function focusDescription(folderId: number) {
   setTimeout(() => (document.querySelector(`[data-desc="${folderId}"]`) as HTMLInputElement | null)?.focus(), 80);
 }
 
-export function Item({ e, close, bold }: { e: MenuEntry; close: () => void; bold?: boolean }) {
+/** `ready` (right-click menus): false while the button press that opened the menu is still being let go. */
+export function Item({ e, close, bold, ready }: { e: MenuEntry; close: () => void; bold?: boolean; ready?: () => boolean }) {
   const [sub, setSub] = useState(false);
   // A submenu stays open briefly after the pointer leaves, so it can travel diagonally to it.
   const leave = useRef<number>();
@@ -285,7 +287,7 @@ export function Item({ e, close, bold }: { e: MenuEntry; close: () => void; bold
         if (e.submenu) leave.current = window.setTimeout(() => setSub(false), 350);
       }}
       onMouseUp={() => {
-        if (!e.action) return;
+        if (!e.action || (ready && !ready())) return;
         close();
         e.action();
       }}
@@ -294,7 +296,7 @@ export function Item({ e, close, bold }: { e: MenuEntry; close: () => void; bold
       {e.submenu ? <span className="shortcut">▸</span> : p.shortcut && <span className="shortcut">{fmtShortcut(p.shortcut)}</span>}
       {e.submenu && sub && (
         <div className="menu-drop submenu">
-          {e.submenu.map((x, i) => (x.sep ? <div key={i} className="menu-sep" /> : <Item key={i} e={x} close={close} />))}
+          {e.submenu.map((x, i) => (x.sep ? <div key={i} className="menu-sep" /> : <Item key={i} e={x} close={close} ready={ready} />))}
         </div>
       )}
     </div>
