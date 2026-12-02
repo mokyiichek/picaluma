@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.65 — 2026-12-02
+
+- Hidden Folders is now its own section in the left panel, at the same level as Albums, People, Projects and Folders (shown while any folder is hidden). Click it to open or close it; right-click it for the password.
+
 ## 0.7.64 — 2026-12-02
 
 - Office lock files (like "~$Budget.xls", made while a document is open) and macOS "._" copies are no longer listed. Ones already in the library are removed once.
