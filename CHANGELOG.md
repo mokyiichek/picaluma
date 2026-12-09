@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.66 — 2026-12-09
+
+- XMP support: Picaluma reads XMP inside pictures (JPEG, TIFF, DNG and raw files, PNG, HEIC) and in sidecar files (IMG_1234.xmp, IMG_1234.CR2.xmp). A sidecar wins over the file's own copy.
+- Keywords become tags (searchable), the description becomes the caption, a rating of 3 stars or more stars the picture, and XMP GPS fills in a missing position. Nothing is written to your files.
+- Lightroom edits: develop settings (exposure, contrast, highlights, shadows, whites, blacks, tone curve, white balance, vibrance, saturation, crop, straighten, B&W, vignette) open as Picaluma edits, so the picture looks as it was edited. Lightroom exports that already have them baked in are left alone.
+- Properties shows the XMP rating, title, description, keywords, people and Lightroom settings, and where they came from.
+- A tag badge on thumbnails marks pictures with XMP information.
+- Existing libraries are read for XMP once, in the background.
+- Hidden Folders is its own section in the left panel, at the same level as Folders, Projects and People (from 0.7.65).
+
 ## 0.7.65 — 2026-12-02
 
 - Hidden Folders is now its own section in the left panel, at the same level as Albums, People, Projects and Folders (shown while any folder is hidden). Click it to open or close it; right-click it for the password.

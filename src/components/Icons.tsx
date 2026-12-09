@@ -172,6 +172,17 @@ export const PinIcon = (p: P) =>
     p,
   );
 
+/** XMP badge: a luggage tag (keywords, caption, rating or Lightroom settings from the file). */
+export const TagBadgeIcon = (p: P) =>
+  svg(
+    p.size ?? 12,
+    <>
+      <path d="M3.5 4.5v6.3l9.7 9.7a1.6 1.6 0 0 0 2.3 0l5-5a1.6 1.6 0 0 0 0-2.3L10.8 3.5H4.5a1 1 0 0 0-1 1z" fill="#f2b632" stroke="#8a5a00" />
+      <circle cx="7.6" cy="7.6" r="1.7" fill="#fff" stroke="#8a5a00" strokeWidth="0.8" />
+    </>,
+    p,
+  );
+
 export const PersonIcon = (p: P) =>
   svg(
     p.size ?? 18,

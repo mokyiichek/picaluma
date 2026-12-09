@@ -4,6 +4,7 @@
 // crops and rotations keep them on the right spot); the others work on the finished picture.
 
 import type { Edit } from "./effects";
+import { hasLightroomColor, lightroomColor, lightroomCurve } from "./lightroom";
 
 export const SOURCE_OPS = new Set(["redeye", "retouch"]);
 export const FINAL_OPS = new Set(["pixelate", "focalZoom", "text"]);
@@ -22,6 +23,7 @@ export const COLOR_OPS = new Set([
   "focalBW",
   "graduatedTint",
   "filmGrain",
+  "lightroom",
 ]);
 /** Auto fixes measure the picture when applied and store the levels found (`lv`). */
 export const LEVEL_OPS = new Set(["autoContrast", "autoColor", "lucky"]);
@@ -98,6 +100,8 @@ function curveOf(e: Edit): Curve | null {
       const gain = [1 + 0.14 * v, 1 + 0.02 * v, 1 - 0.14 * v];
       return (x, ch) => clamp01(x * gain[ch]);
     }
+    case "lightroom":
+      return lightroomCurve(e);
     case "neutral": {
       const g = e.g ?? [1, 1, 1];
       return (x, ch) => clamp01(x * g[ch]);
@@ -124,7 +128,7 @@ function applyColorRun(canvas: HTMLCanvasElement, edits: Edit[]) {
   const H = canvas.height;
   // 1. All curves folded into one lookup table per channel, in the order they were applied.
   const curves = edits.map(curveOf).filter((c): c is Curve => !!c);
-  const pointwise = edits.filter((e) => e.op === "filteredBW" || e.op === "filmGrain");
+  const pointwise = edits.filter((e) => e.op === "filteredBW" || e.op === "filmGrain" || (e.op === "lightroom" && hasLightroomColor(e)));
   const sharpen = edits.filter((e) => e.op === "sharpen");
   if (curves.length || pointwise.length || sharpen.length) {
     const img = ctx.getImageData(0, 0, W, H);
@@ -145,7 +149,9 @@ function applyColorRun(canvas: HTMLCanvasElement, edits: Edit[]) {
     }
     for (const e of sharpen) unsharp(d, W, H, (e.v ?? 0.5) * 1.6);
     for (const e of pointwise) {
-      if (e.op === "filteredBW") {
+      if (e.op === "lightroom") {
+        lightroomColor(e, d);
+      } else if (e.op === "filteredBW") {
         // Black and white through a coloured filter: the filter's colour comes out light.
         const [r, g, b] = hexRgb(e.c, [255, 138, 0]);
         const sum = r + g + b + 30;

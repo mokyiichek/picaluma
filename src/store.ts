@@ -60,6 +60,8 @@ interface State {
   folderOfPhoto: Map<number, number>;
   starred: Set<number>;
   geotagged: Set<number>;
+  /** Pictures with XMP metadata (a tag badge on the thumbnail). */
+  xmpTagged: Set<number>;
   /** Videos in the library (play badge, player instead of the editor). */
   videos: Set<number>;
   /** PDF documents (opened in the page viewer; not edited, printed or shown in slideshows). */
@@ -318,6 +320,7 @@ export const useStore = create<State>((set, get) => ({
   folderOfPhoto: new Map(),
   starred: new Set(),
   geotagged: new Set(),
+  xmpTagged: new Set(),
   videos: new Set(),
   pdfs: new Set(),
   office: new Map(),
@@ -466,6 +469,7 @@ export const useStore = create<State>((set, get) => ({
       seenFolders: new Set([...get().seenFolders].filter((id) => folderById.get(id)?.unseen)),
       starred: new Set(snapshot.starred),
       geotagged: new Set(snapshot.geotagged),
+      xmpTagged: new Set(snapshot.xmp ?? []),
       videos: new Set(snapshot.videos ?? []),
       pdfs: new Set(snapshot.pdfs ?? []),
       office: new Map(snapshot.office ?? []),

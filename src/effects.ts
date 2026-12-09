@@ -1,3 +1,4 @@
+import { lightroomCss } from "./lightroom";
 import { applyColorOps, applyFinalOps, applySourceOps, filterCanvas, hexRgb, isPixelEdit, SOURCE_OPS } from "./pixelfx";
 
 // Non-destructive edits. Each edit is rendered as CSS filters (+ optional overlay/frame) for
@@ -20,6 +21,9 @@ export interface Edit {
   lv?: number[];
   /** Neutral Color Picker: red, green and blue gains. */
   g?: number[];
+  /** Lightroom Adjustments (read from XMP): Exposure, Contrast, Highlights… as Lightroom has them.
+   *  Its point curves (master, red, green, blue) are in `pts`. */
+  lr?: Record<string, number>;
 }
 
 /** An effect setting shown in its panel (Picasa's sliders and colour pickers). */
@@ -78,6 +82,8 @@ export const EFFECTS: Record<string, EffectDef> = {
   autoColor: { id: "autoColor", label: "Auto Color", filter: levelsCss("saturate(1.15) hue-rotate(-3deg)") },
   retouch: { id: "retouch", label: "Retouch" },
   text: { id: "text", label: "Text" },
+  // Develop settings made in Lightroom (or Camera Raw), read from the picture's XMP.
+  lightroom: { id: "lightroom", label: "Lightroom Adjustments", filter: (_v, e) => lightroomCss(e) },
   // Tuning sliders (v in 0..1, temp in -1..1)
   fillLight: { id: "fillLight", label: "Fill Light", filter: (v) => `brightness(${1 + 0.35 * v}) contrast(${1 - 0.1 * v})` },
   highlights: { id: "highlights", label: "Highlights", filter: (v) => `brightness(${1 + 0.12 * v}) contrast(${1 + 0.12 * v})` },

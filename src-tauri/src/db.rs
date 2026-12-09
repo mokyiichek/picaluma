@@ -270,6 +270,11 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
   if !has("hidden")? {
     conn.execute_batch("ALTER TABLE photos ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")?;
   }
+  // v0.7.66: XMP (inside pictures and in sidecar files), read once for every picture.
+  if !has("xmp_done")? {
+    conn.execute_batch("ALTER TABLE photos ADD COLUMN xmp INTEGER NOT NULL DEFAULT 0; ALTER TABLE photos ADD COLUMN xmp_done INTEGER NOT NULL DEFAULT 0;")?;
+  }
+  conn.execute_batch("CREATE INDEX IF NOT EXISTS photos_xmp_pending ON photos(folder_id) WHERE xmp_done = 0;")?;
   if !has("faces_done")? {
     conn.execute_batch("ALTER TABLE photos ADD COLUMN faces_done INTEGER NOT NULL DEFAULT 0")?;
   }

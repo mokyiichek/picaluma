@@ -467,7 +467,7 @@ fn list_dir(db: &Arc<Mutex<Connection>>, dir: &Path, streaming: bool) -> rusqlit
     let mut upsert = tx.prepare_cached(
       "INSERT INTO photos(folder_id, path, name, size, mtime, meta_done, cloud) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
        ON CONFLICT(path) DO UPDATE SET folder_id = excluded.folder_id, size = excluded.size,
-         mtime = excluded.mtime, meta_done = excluded.meta_done, cloud = excluded.cloud, faces_done = 0, dhash = NULL
+         mtime = excluded.mtime, meta_done = excluded.meta_done, cloud = excluded.cloud, faces_done = 0, dhash = NULL, xmp_done = 0
        RETURNING id",
     )?;
     for f in &changed {
@@ -684,6 +684,7 @@ fn index_pending(app: &AppHandle, db: &Arc<Mutex<Connection>>, progress: &mut Sc
     rows.filter_map(Result::ok).collect()
   };
   if pending.is_empty() {
+    crate::xmp::read_pending(app, db, progress, None);
     return;
   }
   let state = app.state::<AppState>();
@@ -730,6 +731,8 @@ fn index_pending(app: &AppHandle, db: &Arc<Mutex<Connection>>, progress: &mut Sc
       let _ = app.emit("library-changed", ());
     }
   }
+  drop(pool);
+  crate::xmp::read_pending(app, db, progress, None);
 }
 
 /// Stores indexed metadata for a batch of pictures in one transaction.
@@ -783,6 +786,7 @@ pub(crate) fn scan_folder_now(app: &AppHandle, folder_id: i64) {
       let _ = app.emit("library-changed", ());
     }
   }
+  crate::xmp::read_pending(app, &db, &mut ScanProgress::default(), Some(folder_id));
   let _ = app.emit("library-changed", ());
   log::info!("priority scan of {path}: {} pictures indexed in {:?}", pending.len(), started.elapsed());
 }
@@ -903,8 +907,12 @@ pub(crate) fn exif_properties(path: &str) -> Option<Vec<(String, String)>> {
       ex = exif::Reader::new().read_from_container(&mut Cursor::new(&all));
     }
   }
-  let Ok(ex) = ex else { return Some(Vec::new()) };
-  Some(property_rows(&ex))
+  // XMP first (rating, keywords, description, Lightroom settings), then the camera's EXIF.
+  let mut rows = crate::xmp::read(p, None).filter(crate::xmp::Xmp::meaningful).map(|x| crate::xmp::properties(&x)).unwrap_or_default();
+  if let Ok(ex) = ex {
+    rows.extend(property_rows(&ex));
+  }
+  Some(rows)
 }
 
 fn property_rows(ex: &exif::Exif) -> Vec<(String, String)> {

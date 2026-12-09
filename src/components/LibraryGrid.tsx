@@ -12,7 +12,7 @@ import { flipGrid, FlipStart, landIn, popIn, reflowBus } from "../deleteAnim";
 import { turnBetween, turnIn } from "../navAnim";
 import { useThumbCaption } from "../thumbCaptions";
 import ImportView from "./ImportView";
-import { CollageIcon, FolderIcon, MovieIcon, PinIcon, PlayIcon, SaveIcon, StarIcon } from "./Icons";
+import { CollageIcon, FolderIcon, MovieIcon, PinIcon, PlayIcon, SaveIcon, StarIcon, TagBadgeIcon } from "./Icons";
 import { exportPhotos } from "../actions";
 import { startPhotoDrag } from "../photoDrag";
 import { aspectCache } from "./EditView";
@@ -548,6 +548,7 @@ const Thumb = memo(function Thumb({ id, x, y, w, h, ordered }: { id: number; x: 
   const selected = useStore((s) => s.selected.has(id));
   const starred = useStore((s) => s.starred.has(id));
   const geo = useStore((s) => s.geotagged.has(id));
+  const xmp = useStore((s) => s.xmpTagged.has(id));
   const video = useStore((s) => s.videos.has(id));
   const pdf = useStore((s) => s.pdfs.has(id));
   const office = useStore((s) => s.office.get(id));
@@ -677,9 +678,10 @@ const Thumb = memo(function Thumb({ id, x, y, w, h, ordered }: { id: number; x: 
         </span>
       )}
       {starred && <StarIcon size={18} className="star" style={corner ? { left: corner.x, bottom: corner.y } : undefined} />}
-      {geo && (
+      {(geo || xmp) && (
         <span className="badges" style={corner ? { right: corner.x, bottom: corner.y } : undefined}>
-          <PinIcon size={18} />
+          {xmp && <TagBadgeIcon size={18} />}
+          {geo && <PinIcon size={18} />}
         </span>
       )}
     </div>

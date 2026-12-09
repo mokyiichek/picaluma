@@ -124,6 +124,8 @@ export interface Snapshot {
   hiddenFolders?: Folder[];
   /** Hidden Folders has a password. */
   hiddenPassword?: boolean;
+  /** Pictures with XMP metadata: keywords, caption, rating, people or Lightroom settings. */
+  xmp?: number[];
 }
 
 export interface Photo {

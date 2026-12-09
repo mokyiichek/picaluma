@@ -96,7 +96,9 @@ fn process(app: &AppHandle, paths: HashSet<PathBuf>) {
     if !scanner::is_watched(&p, &roots, &excluded) {
       continue;
     }
-    if p.is_dir() {
+    if crate::xmp::is_sidecar(&p) {
+      crate::xmp::sidecar_changed(&db, &p); // read again with the folder's next indexing
+    } else if p.is_dir() {
       trees.insert(p.clone()); // a folder created or moved in: list everything inside
     } else if !scanner::is_image(&p) && p.exists() {
       continue; // other files (partial downloads, documents) don't matter

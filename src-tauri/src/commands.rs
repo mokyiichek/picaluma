@@ -89,6 +89,8 @@ pub struct Snapshot {
   unnamed: i64,
   /// Hidden Folders has a password (asked before they're shown).
   hidden_password: bool,
+  /// Pictures with XMP metadata (keywords, caption, rating, people or Lightroom settings).
+  xmp: Vec<i64>,
 }
 
 #[derive(Serialize)]
@@ -197,10 +199,11 @@ fn build_snapshot(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
   let mut office = Vec::new();
   let mut hidden = Vec::new();
   let mut recent = Vec::new();
+  let mut xmp = Vec::new();
   let recent_since = chrono::Local::now().naive_local().and_utc().timestamp() - 30 * 86_400;
   // Unsorted (one pass over the table); each folder is sorted below. Sorting the whole library
   // in SQL took seconds on a big library.
-  let mut stmt = conn.prepare("SELECT id, folder_id, starred, has_gps, edits, name, hidden, mtime, taken, size FROM photos")?;
+  let mut stmt = conn.prepare("SELECT id, folder_id, starred, has_gps, edits, name, hidden, mtime, taken, size, xmp FROM photos")?;
   let mut rows = stmt.query([])?;
   while let Some(r) = rows.next()? {
     let id: i64 = r.get(0)?;
@@ -225,6 +228,9 @@ fn build_snapshot(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
     }
     if mtime >= recent_since {
       recent.push(id);
+    }
+    if r.get::<_, i64>(10)? != 0 {
+      xmp.push(id);
     }
     if let Ok(e) = r.get_ref(4)?.as_str() {
       if !e.is_empty() {
@@ -268,7 +274,7 @@ fn build_snapshot(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
   let albums = load_albums(conn)?;
   let (people, faced, unnamed) = crate::people::snapshot(conn)?;
   let projects = load_projects(conn)?;
-  Ok(Snapshot { folders, albums, starred, geotagged, edits, total_photos: total, library_id, videos, pdfs, office, hidden, recent, projects, people, faced, unnamed, hidden_password: hidden_password_hash(conn).is_some() })
+  Ok(Snapshot { folders, albums, starred, geotagged, edits, total_photos: total, library_id, videos, pdfs, office, hidden, recent, projects, people, faced, unnamed, hidden_password: hidden_password_hash(conn).is_some(), xmp })
 }
 fn load_albums(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<AlbumDto>> {
   let mut albums: Vec<AlbumDto> = {

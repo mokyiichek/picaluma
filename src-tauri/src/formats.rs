@@ -117,6 +117,11 @@ pub fn is_heif(path: &str) -> bool {
   HEIF.contains(&ext(Path::new(path)).as_str())
 }
 
+/// Camera raw files (their XMP sidecar is named after them).
+pub fn is_raw(path: &str) -> bool {
+  RAW.contains(&ext(Path::new(path)).as_str())
+}
+
 pub fn is_video(path: &str) -> bool {
   kind(path) == Kind::Video
 }

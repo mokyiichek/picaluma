@@ -18,6 +18,7 @@ mod thumbs;
 mod tools;
 mod updater;
 mod watch;
+mod xmp;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
