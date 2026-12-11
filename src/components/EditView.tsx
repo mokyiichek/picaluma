@@ -235,6 +235,7 @@ export default function EditView({ active }: { active: boolean }) {
   const isVideo = useStore((s) => id != null && s.videos.has(id));
   const isPdf = useStore((s) => id != null && s.pdfs.has(id));
   const officeKind = useStore((s) => (id != null ? s.office.get(id) : undefined));
+  const isAudio = useStore((s) => id != null && s.audio.has(id));
 
   useEffect(() => {
     if (!active) return;
@@ -276,6 +277,17 @@ export default function EditView({ active }: { active: boolean }) {
   if (officeKind != null)
     return <OfficeEditor id={id} kind={officeKind as 0 | 1 | 2} photo={photo} active={active} caption={<CaptionBar photo={photo} />} onBack={backToLibrary} />;
   if (isPdf) return <PdfEditor id={id} photo={photo} active={active} caption={<CaptionBar photo={photo} />} onBack={backToLibrary} />;
+  if (isAudio) {
+    return (
+      <>
+        <VideoPanel photo={photo} sound />
+        <div className="edit-center">
+          <AudioStage id={id} photo={photo} active={active} />
+          <CaptionBar photo={photo} />
+        </div>
+      </>
+    );
+  }
   if (isVideo) {
     return (
       <>
@@ -399,18 +411,18 @@ const fmtBytes = (n: number) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(2)} G
 const hideBroken = (e: React.SyntheticEvent<HTMLImageElement>) => (e.currentTarget.style.visibility = "hidden");
 
 /** Left panel for movies: there are no effects to apply, so it offers the file itself. */
-function VideoPanel({ photo }: { photo: Photo | null }) {
+function VideoPanel({ photo, sound }: { photo: Photo | null; sound?: boolean }) {
   return (
     <div className="edit-left">
       <div className="video-panel">
         <b>{photo?.name ?? ""}</b>
         {photo && (
           <span className="muted">
-            {photo.width ? `${photo.width} × ${photo.height} · ` : ""}
+            {photo.width && !sound ? `${photo.width} × ${photo.height} · ` : ""}
             {fmtBytes(photo.size)}
           </span>
         )}
-        <span className="muted">Movies play here as they are; effects are for pictures only.</span>
+        <span className="muted">{sound ? "Sound files play here as they are; effects are for pictures only." : "Movies play here as they are; effects are for pictures only."}</span>
         <button className="tbtn" disabled={!photo} onClick={() => photo && api.openInDefaultApp(photo.path)}>
           Open in Default Player
         </button>
@@ -461,6 +473,51 @@ function VideoStage({ id, photo, active }: { id: number; photo: Photo | null; ac
         </div>
       ) : (
         <video key={id} ref={ref} src={photoUrl(id)} poster={thumbUrl(id)} controls autoPlay={active} onError={() => setFailed(true)} />
+      )}
+    </div>
+  );
+}
+
+/** Plays an MP3 or WAV file under its wave icon (streamed like a movie). `/` plays or pauses, `,` and `.` jump 5 seconds. */
+function AudioStage({ id, photo, active }: { id: number; photo: Photo | null; active: boolean }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  const [failed, setFailed] = useState(false);
+  const flight = useStore((s) => s.flight);
+  useEffect(() => setFailed(false), [id]);
+  useEffect(() => {
+    if (flight) useStore.getState().endFlight();
+  }, [flight]);
+  useEffect(() => {
+    if (!active) ref.current?.pause();
+  }, [active]);
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      const a = ref.current;
+      if (!a || (e.target as HTMLElement).tagName === "INPUT") return;
+      if (e.key === "/") a.paused ? a.play() : a.pause();
+      else if (e.key === ",") a.currentTime = Math.max(0, a.currentTime - 5);
+      else if (e.key === ".") a.currentTime = Math.min(a.duration || 0, a.currentTime + 5);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active]);
+
+  return (
+    <div className="edit-stage audio-stage" onDoubleClick={(e) => e.target === e.currentTarget && backToLibrary()}>
+      <img src={thumbUrl(id)} alt="" draggable={false} onError={hideBroken} />
+      <b className="audio-name">{photo?.name ?? ""}</b>
+      {failed ? (
+        <div className="audio-fail">
+          <span>This sound file can't be played inside Picaluma.</span>
+          <button className="tbtn" disabled={!photo} onClick={() => photo && api.openInDefaultApp(photo.path)}>
+            Open in Default Player
+          </button>
+        </div>
+      ) : (
+        <audio key={id} ref={ref} src={photoUrl(id)} controls autoPlay={active} onError={() => setFailed(true)} />
       )}
     </div>
   );

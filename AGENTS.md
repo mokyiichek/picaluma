@@ -39,6 +39,7 @@ picaluma/
 - `npx tauri dev` — run the app with hot reload
 - `npx tauri build` — release installer (NSIS + MSI) in `src-tauri/target/release/bundle`
 - `npx tsc --noEmit` — type-check UI
+- `scripts/release.sh bump|tag|publish <version>` — release from a Mac (uses `gh`); CI builds every platform from the tag
 - `cargo clippy --manifest-path src-tauri/Cargo.toml` — lint Rust
 
 ## Performance Rules (the point of the project)

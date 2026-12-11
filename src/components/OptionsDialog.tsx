@@ -11,7 +11,7 @@ import { useStore } from "../store";
 const TABS = ["General", "E-mail", "Export", "Slideshow", "File Types", "Name Tags", "Privacy", "Library"] as const;
 type Tab = (typeof TABS)[number];
 
-const ALL_TYPES: FileTypes = { heif: true, avif: true, raw: true, psd: true, tga: true, videos: true, pdf: true, office: true };
+const ALL_TYPES: FileTypes = { heif: true, avif: true, raw: true, psd: true, tga: true, videos: true, pdf: true, office: true, audio: true };
 
 /** Tools › Options › File Types, like Picasa's: which kinds of files Picaluma looks for. */
 const TYPE_ROWS: [keyof FileTypes, string, string][] = [
@@ -22,6 +22,7 @@ const TYPE_ROWS: [keyof FileTypes, string, string][] = [
   ["tga", "Targa", "Targa images (.tga)"],
   ["videos", "Movies", "MP4, MOV, AVI, MKV, WMV, MPEG, 3GP, AVCHD (.mts), WebM and more"],
   ["pdf", "PDF documents", "First page as the thumbnail; every page in the viewer (.pdf)"],
+  ["audio", "MP3 and WAV audio", "Sound files, shown with a wave icon and played inside Picaluma (.mp3, .wav)"],
   ["office", "Word, Excel and PowerPoint", "Documents, spreadsheets and slides, shown by Picaluma itself — Office not needed (.docx, .xlsx, .pptx)"],
 ];
 

@@ -68,6 +68,8 @@ interface State {
   pdfs: Set<number>;
   /** Word (0), Excel (1) and PowerPoint (2) files, opened in the document viewer. */
   office: Map<number, number>;
+  /** MP3 (0) and WAV (1) sound files: a wave icon in the grid, played in the viewer. */
+  audio: Map<number, number>;
   /** Photos with faces (Faces filter). */
   faced: Set<number>;
   /** Picture › Hide, and View › Hidden Pictures. */
@@ -309,9 +311,9 @@ function isDocShown(s: { pdfs: Set<number>; office: Map<number, number> }, f: Do
   return s.office.get(id) === (f === "word" ? 0 : f === "excel" ? 1 : 2);
 }
 
-/** A picture (not a movie, PDF or Office file): something that can be edited, printed or shown in a slideshow. */
-export function isPicture(s: { videos: Set<number>; pdfs: Set<number>; office: Map<number, number> }, id: number): boolean {
-  return !s.videos.has(id) && !s.pdfs.has(id) && !s.office.has(id);
+/** A picture (not a movie, sound, PDF or Office file): something that can be edited, printed or shown in a slideshow. */
+export function isPicture(s: { videos: Set<number>; pdfs: Set<number>; office: Map<number, number>; audio: Map<number, number> }, id: number): boolean {
+  return !s.videos.has(id) && !s.pdfs.has(id) && !s.office.has(id) && !s.audio.has(id);
 }
 
 export const useStore = create<State>((set, get) => ({
@@ -324,6 +326,7 @@ export const useStore = create<State>((set, get) => ({
   videos: new Set(),
   pdfs: new Set(),
   office: new Map(),
+  audio: new Map(),
   faced: new Set(),
   hidden: new Set(),
   showHidden: false,
@@ -473,6 +476,7 @@ export const useStore = create<State>((set, get) => ({
       videos: new Set(snapshot.videos ?? []),
       pdfs: new Set(snapshot.pdfs ?? []),
       office: new Map(snapshot.office ?? []),
+      audio: new Map(snapshot.audio ?? []),
       faced: new Set(snapshot.faced ?? []),
       hidden: new Set(snapshot.hidden ?? []),
       recent: new Set(snapshot.recent ?? []),
@@ -807,10 +811,10 @@ export const useStore = create<State>((set, get) => ({
   },
 
   startSlideshow: (photos, index = 0) => {
-    // Slideshows show pictures only; movies and PDFs are skipped.
+    // Slideshows show pictures only; movies, sounds and documents are skipped.
     const s0 = get();
     const start = photos[index];
-    let pics = s0.videos.size || s0.pdfs.size || s0.office.size ? photos.filter((p) => isPicture(s0, p)) : photos;
+    let pics = s0.videos.size || s0.pdfs.size || s0.office.size || s0.audio.size ? photos.filter((p) => isPicture(s0, p)) : photos;
     // Options › Slideshow › Shuffle: random order, starting with the picture you chose.
     if (loadSlideshowOpts().shuffle && pics.length > 2) {
       const rest = pics.filter((p) => p !== start);

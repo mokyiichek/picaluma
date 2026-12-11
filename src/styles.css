@@ -902,6 +902,41 @@ input[type="range"]:focus {
   max-height: 320px;
   opacity: 0.85;
 }
+.audio-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.audio-stage img {
+  width: min(480px, calc(100% - 28px));
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 6px;
+  box-shadow: 1px 2px 6px rgba(0, 0, 0, 0.5);
+}
+.audio-name {
+  max-width: calc(100% - 28px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #eee;
+  font-size: 14px;
+}
+.audio-stage audio {
+  width: min(480px, calc(100% - 28px));
+}
+.audio-fail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: #ddd;
+}
+.audio-fail .tbtn {
+  color: #222;
+}
 .video-panel {
   padding: 14px 12px;
   display: flex;
@@ -3979,6 +4014,12 @@ body.dragging-photos.copy-drag * {
 }
 .cell .pdf-badge.office-2 {
   background: #c4501f;
+}
+.cell .pdf-badge.audio-0 {
+  background: #6a4fd8;
+}
+.cell .pdf-badge.audio-1 {
+  background: #13897a;
 }
 .pdf-panel {
   flex: none;

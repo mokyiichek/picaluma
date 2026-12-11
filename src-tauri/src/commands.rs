@@ -77,6 +77,8 @@ pub struct Snapshot {
   pdfs: Vec<i64>,
   /// Word, Excel and PowerPoint files: id and kind (0 Word, 1 Excel, 2 PowerPoint).
   office: Vec<(i64, u8)>,
+  /// MP3 and WAV sound files: id and kind (0 MP3, 1 WAV), shown with a wave icon and a badge.
+  audio: Vec<(i64, u8)>,
   /// Picture › Hide: hidden pictures (shown with View › Hidden Pictures).
   hidden: Vec<i64>,
   /// Albums › Recently Updated: pictures whose file changed in the last 30 days.
@@ -197,6 +199,7 @@ fn build_snapshot(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
   let mut videos = Vec::new();
   let mut pdfs = Vec::new();
   let mut office = Vec::new();
+  let mut audio = Vec::new();
   let mut hidden = Vec::new();
   let mut recent = Vec::new();
   let mut xmp = Vec::new();
@@ -222,6 +225,8 @@ fn build_snapshot(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
       pdfs.push(id);
     } else if let Some(k) = crate::office::doc_kind(&name) {
       office.push((id, k as u8));
+    } else if let Some(k) = crate::audio::audio_kind(&name) {
+      audio.push((id, k));
     }
     if r.get::<_, i64>(6)? != 0 {
       hidden.push(id);
@@ -274,7 +279,7 @@ fn build_snapshot(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
   let albums = load_albums(conn)?;
   let (people, faced, unnamed) = crate::people::snapshot(conn)?;
   let projects = load_projects(conn)?;
-  Ok(Snapshot { folders, albums, starred, geotagged, edits, total_photos: total, library_id, videos, pdfs, office, hidden, recent, projects, people, faced, unnamed, hidden_password: hidden_password_hash(conn).is_some(), xmp })
+  Ok(Snapshot { folders, albums, starred, geotagged, edits, total_photos: total, library_id, videos, pdfs, office, audio, hidden, recent, projects, people, faced, unnamed, hidden_password: hidden_password_hash(conn).is_some(), xmp })
 }
 fn load_albums(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<AlbumDto>> {
   let mut albums: Vec<AlbumDto> = {
@@ -556,7 +561,9 @@ fn plain_query(q: &str) -> Vec<String> {
 
 /// File type words typed in the search box and the extensions they stand for.
 fn file_type_alias(word: &str) -> Option<&'static [&'static str]> {
-  use crate::formats::{HEIF, PDF, RAW, VIDEO};
+  use crate::formats::{AUDIO, HEIF, PDF, RAW, VIDEO};
+  const MP3: &[&str] = &["mp3"];
+  const WAV: &[&str] = &["wav", "wave"];
   const DOCS: &[&str] = &["pdf", "docx", "docm", "xlsx", "xlsm", "pptx", "pptm", "ppsx"];
   const WORD: &[&str] = &["docx", "docm"];
   const EXCEL: &[&str] = &["xlsx", "xlsm"];
@@ -570,6 +577,9 @@ fn file_type_alias(word: &str) -> Option<&'static [&'static str]> {
     "raw" => Some(RAW),
     "video" | "videos" | "movie" | "movies" => Some(VIDEO),
     "pdf" | "pdfs" => Some(PDF),
+    "audio" | "sound" | "sounds" | "music" | "song" | "songs" => Some(AUDIO),
+    "mp3" => Some(MP3),
+    "wav" | "wave" => Some(WAV),
     "document" | "documents" | "doc" | "docs" | "office" => Some(DOCS),
     "word" | "docx" => Some(WORD),
     "excel" | "xlsx" | "spreadsheet" | "spreadsheets" => Some(EXCEL),

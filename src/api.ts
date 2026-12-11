@@ -113,6 +113,8 @@ export interface Snapshot {
   pdfs?: number[];
   /** Word, Excel and PowerPoint files: [id, 0 Word | 1 Excel | 2 PowerPoint]. */
   office?: [number, number][];
+  /** MP3 and WAV sound files: [id, 0 MP3 | 1 WAV]. */
+  audio?: [number, number][];
   hidden: number[];
   recent: number[];
   projects: Project[];
@@ -455,6 +457,7 @@ export interface FileTypes {
   videos: boolean;
   pdf: boolean;
   office: boolean;
+  audio: boolean;
 }
 
 export interface OpResult {

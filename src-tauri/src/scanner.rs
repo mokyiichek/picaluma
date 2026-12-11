@@ -839,6 +839,12 @@ fn index_file(p: &Pending) -> Meta {
     }
     return meta;
   }
+  if formats::is_audio(&p.path) {
+    // The wave icon's shape, so sound files sit in the grid like pictures.
+    meta.width = crate::audio::ICON_W as i64;
+    meta.height = crate::audio::ICON_H as i64;
+    return meta;
+  }
   if formats::is_video(&p.path) {
     // MP4/MOV keep their 'moov' header at the start or, when not "fast start", at the end.
     let (mut taken, mut w, mut h) = formats::video_info(&bytes);
@@ -898,6 +904,9 @@ pub(crate) fn exif_properties(path: &str) -> Option<Vec<(String, String)>> {
   }
   if formats::is_office(path) {
     return Some(crate::office::properties(path));
+  }
+  if formats::is_audio(path) {
+    return Some(crate::audio::properties(path));
   }
   let mut bytes = Vec::with_capacity(HEADER_BYTES as usize);
   std::fs::File::open(p).ok()?.take(HEADER_BYTES).read_to_end(&mut bytes).ok()?;

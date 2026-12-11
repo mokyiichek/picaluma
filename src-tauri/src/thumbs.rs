@@ -146,6 +146,7 @@ fn make_thumb(path: &str, orientation_hint: i64) -> Result<Vec<u8>, String> {
     Kind::Video => encode_thumb(sysimg::video_frame(path, THUMB_EDGE * 2)?, 1),
     Kind::Pdf => encode_thumb(crate::pdf::render_page(path, 0, THUMB_EDGE * 2)?, 1),
     Kind::Office => encode_thumb(crate::office::thumbnail(path, THUMB_EDGE * 2)?, 1),
+    Kind::Audio => encode_thumb(image::DynamicImage::ImageRgb8(crate::audio::icon(path)), 1),
     Kind::System => encode_thumb(sysimg::system_image(path, THUMB_EDGE * 2)?, 1),
     Kind::Raw => {
       let src = std::fs::read(path).map_err(|e| e.to_string())?;
@@ -314,7 +315,7 @@ pub fn handle_photo(app: &AppHandle, req: &Request<Vec<u8>>) -> Response<Vec<u8>
   }
   let Some(id) = parse_id(req) else { return not_found() };
   let Some(photo) = lookup(app, id) else { return not_found() };
-  if formats::is_video(&photo.path) {
+  if formats::is_video(&photo.path) || formats::is_audio(&photo.path) {
     return video_response(&photo.path, req);
   }
   if formats::is_pdf(&photo.path) {
@@ -586,7 +587,7 @@ fn video_mime(path: &str) -> &'static str {
     "flv" => "video/x-flv",
     "mp3" => "audio/mpeg",
     "m4a" | "aac" => "audio/mp4",
-    "wav" => "audio/wav",
+    "wav" | "wave" => "audio/wav",
     "ogg" | "oga" => "audio/ogg",
     "flac" => "audio/flac",
     "wma" => "audio/x-ms-wma",

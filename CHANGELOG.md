@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.67 — 2026-12-11
+
+- MP3 and WAV sound files are now shown in your folders, each with a wave icon and an MP3 or WAV badge.
+- Double-click one to play it inside Picaluma. `/` plays or pauses, and `,` and `.` jump 5 seconds back or forward.
+- Properties shows the length, title, artist, album, bit rate, sample rate and channels.
+- Search for "audio", "music", "mp3" or "wav" to find them.
+- Tools › Options › File Types › "MP3 and WAV audio" turns them on or off. They are on by default.
+- Sound files are left out of edits, printing, slideshows and People, like movies.
+
 ## 0.7.66 — 2026-12-09
 
 - XMP support: Picaluma reads XMP inside pictures (JPEG, TIFF, DNG and raw files, PNG, HEIC) and in sidecar files (IMG_1234.xmp, IMG_1234.CR2.xmp). A sidecar wins over the file's own copy.
