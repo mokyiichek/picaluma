@@ -143,6 +143,7 @@ pub(crate) fn cache_size(dir: &Path) -> (u64, u64) {
 /// HEIC/AVIF/PSD and video frames from the operating system.
 fn make_thumb(path: &str, orientation_hint: i64) -> Result<Vec<u8>, String> {
   match formats::kind(path) {
+    Kind::Video if formats::is_sound_only(path) => encode_thumb(image::DynamicImage::ImageRgb8(crate::audio::icon(path)), 1),
     Kind::Video => encode_thumb(sysimg::video_frame(path, THUMB_EDGE * 2)?, 1),
     Kind::Pdf => encode_thumb(crate::pdf::render_page(path, 0, THUMB_EDGE * 2)?, 1),
     Kind::Office => encode_thumb(crate::office::thumbnail(path, THUMB_EDGE * 2)?, 1),

@@ -118,8 +118,9 @@ mod imp {
 #[cfg(target_os = "macos")]
 mod imp {
   use image::DynamicImage;
-  use std::process::{Command, Stdio};
+  use std::process::{Command, ExitStatus, Stdio};
   use std::sync::atomic::{AtomicU64, Ordering};
+  use std::time::{Duration, Instant};
 
   static SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -127,19 +128,35 @@ mod imp {
     std::env::temp_dir().join(format!("picaluma-{}-{}.{ext}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)))
   }
 
+  /// Runs a macOS tool quietly and stops it after `limit`. Quick Look never returns for some
+  /// files; without a limit each one kept a thumbnail worker until no thumbnails were made at all.
+  pub(super) fn run(cmd: &mut Command, limit: Duration) -> Result<ExitStatus, String> {
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    let started = Instant::now();
+    loop {
+      match child.try_wait() {
+        Ok(Some(status)) => return Ok(status),
+        Ok(None) if started.elapsed() < limit => std::thread::sleep(Duration::from_millis(15)),
+        other => {
+          let _ = child.kill();
+          let _ = child.wait();
+          return Err(other.err().map_or_else(|| format!("no answer in {} s", limit.as_secs()), |e| e.to_string()));
+        }
+      }
+    }
+  }
+
   /// `sips` converts anything ImageIO reads (HEIC, AVIF, PSD, RAW) to JPEG.
   pub fn image(path: &str, edge: u32) -> Result<DynamicImage, String> {
     let out = temp("jpg");
-    let status = Command::new("sips")
-      .args(["-s", "format", "jpeg", "-s", "formatOptions", "85", "-Z", &edge.to_string(), path, "--out"])
-      .arg(&out)
-      .stdout(Stdio::null())
-      .stderr(Stdio::null())
-      .status()
-      .map_err(|e| format!("sips: {e}"))?;
-    let bytes = std::fs::read(&out).map_err(|e| format!("sips produced no output ({status}): {e}"));
+    let status = run(
+      Command::new("sips").args(["-s", "format", "jpeg", "-s", "formatOptions", "85", "-Z", &edge.to_string(), path, "--out"]).arg(&out),
+      Duration::from_secs(60),
+    );
+    let bytes = std::fs::read(&out);
     let _ = std::fs::remove_file(&out);
-    let bytes = bytes?;
+    let status = status.map_err(|e| format!("sips: {e}"))?;
+    let bytes = bytes.map_err(|e| format!("sips produced no output ({status}): {e}"))?;
     let img = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
     // sips may or may not rotate the pixels; trust the converted JPEG's own orientation tag.
     let o = crate::thumbs::exif_orientation(&bytes).unwrap_or(1);
@@ -150,17 +167,12 @@ mod imp {
   pub fn video(path: &str, edge: u32) -> Result<DynamicImage, String> {
     let dir = temp("ql");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let _ = Command::new("qlmanage")
-      .args(["-t", "-s", &edge.to_string(), "-o"])
-      .arg(&dir)
-      .arg(path)
-      .stdout(Stdio::null())
-      .stderr(Stdio::null())
-      .status();
+    let ran = run(Command::new("qlmanage").args(["-t", "-s", &edge.to_string(), "-o"]).arg(&dir).arg(path), Duration::from_secs(15));
     let png = std::fs::read_dir(&dir).ok().and_then(|mut d| d.find_map(|e| e.ok().map(|e| e.path())));
-    let result = match png {
-      Some(p) => image::open(&p).map_err(|e| e.to_string()),
-      None => Err("Quick Look made no thumbnail".into()),
+    let result = match (ran, png) {
+      (Err(e), _) => Err(format!("Quick Look: {e}")),
+      (Ok(_), Some(p)) => image::open(&p).map_err(|e| e.to_string()),
+      (Ok(_), None) => Err("Quick Look made no thumbnail".into()),
     };
     let _ = std::fs::remove_dir_all(&dir);
     result
@@ -192,6 +204,20 @@ mod imp {
       }
     }
     Err("no video frame (install ffmpeg for video thumbnails)".into())
+  }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tool_tests {
+  use std::process::Command;
+  use std::time::{Duration, Instant};
+
+  #[test]
+  fn a_stuck_tool_is_stopped() {
+    let t = Instant::now();
+    assert!(super::imp::run(Command::new("sleep").arg("30"), Duration::from_millis(200)).is_err());
+    assert!(t.elapsed() < Duration::from_secs(5));
+    assert!(super::imp::run(&mut Command::new("true"), Duration::from_secs(5)).unwrap().success());
   }
 }
 

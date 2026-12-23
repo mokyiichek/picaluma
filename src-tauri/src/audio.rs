@@ -19,14 +19,24 @@ pub fn audio_kind(path: &str) -> Option<u8> {
   }
 }
 
-/// The thumbnail: a coloured tile with a white sound wave. MP3 is violet, WAV is teal. Drawn
+/// The badge and colour of a movie file that has only sound: 2 for MP4 and the like, 3 for MOV.
+pub fn sound_only_kind(name: &str) -> u8 {
+  match name.rsplit('.').next().map(|e| e.to_lowercase()).as_deref() {
+    Some("mov") | Some("qt") => 3,
+    _ => 2,
+  }
+}
+
+/// The thumbnail: a coloured tile with a white sound wave. MP3 is violet, WAV is teal, and an
+/// MP4 or MOV that has only sound is orange. Drawn
 /// twice as big and scaled down, so the bars' round ends are smooth.
 pub fn icon(path: &str) -> RgbImage {
   const S: u32 = 2;
   let (w, h) = (ICON_W * S, ICON_H * S);
   let (top, bottom): ([f32; 3], [f32; 3]) = match audio_kind(path) {
     Some(1) => ([22.0, 170.0, 130.0], [18.0, 120.0, 178.0]),
-    _ => ([92.0, 108.0, 242.0], [128.0, 72.0, 222.0]),
+    Some(_) => ([92.0, 108.0, 242.0], [128.0, 72.0, 222.0]),
+    None => ([246.0, 158.0, 58.0], [222.0, 82.0, 74.0]),
   };
   let mut img = RgbImage::from_fn(w, h, |_, y| {
     let t = y as f32 / (h - 1) as f32;
@@ -77,7 +87,7 @@ pub fn properties(path: &str) -> Vec<(String, String)> {
   let info = match audio_kind(path) {
     Some(1) => read_head(path, 1 << 16).and_then(|b| wav_info(&b)),
     Some(_) => mp3_info(path),
-    None => None,
+    None => mp4_info(path),
   };
   let Some(i) = info else { return Vec::new() };
   let mut rows = Vec::new();
@@ -190,6 +200,44 @@ fn wav_info(b: &[u8]) -> Option<Info> {
     at = body + size + (size & 1);
   }
   (i.sample_rate > 0).then_some(i)
+}
+
+/// An MP4 / MOV with only sound: the length ('mvhd') and the sound track's format ('stsd').
+fn mp4_info(path: &str) -> Option<Info> {
+  use crate::formats::boxes;
+  let mut f = std::fs::File::open(path).ok()?;
+  let len = f.metadata().ok()?.len();
+  let moov = crate::formats::read_moov(&mut f)?;
+  let mut i = Info::default();
+  let find = |b, path: &[&[u8]]| path.iter().try_fold(b, |b, name| boxes(b).into_iter().find(|(t, _)| t == name).map(|(_, body)| body));
+  if let Some(h) = find(&moov, &[b"mvhd"]) {
+    let (scale, ticks) = if h.first() == Some(&1) {
+      (be32(h, 20)?, ((be32(h, 24)? as u64) << 32) | be32(h, 28)? as u64)
+    } else {
+      (be32(h, 12)?, be32(h, 16)? as u64)
+    };
+    if scale > 0 && ticks > 0 {
+      let secs = ticks as f64 / scale as f64;
+      i.seconds = Some(secs);
+      i.kbps = (len as f64 * 8.0 / secs / 1000.0).round() as u32;
+    }
+  }
+  // The first sound track's sample entry: channels, and the rate as 16.16 fixed point.
+  let sound = boxes(&moov).into_iter().filter(|(t, _)| t == b"trak").find_map(|(_, t)| {
+    let is_sound = find(t, &[b"mdia", b"hdlr"])?.get(8..12)? == b"soun";
+    is_sound.then(|| find(t, &[b"mdia", b"minf", b"stbl", b"stsd"])).flatten()
+  });
+  if let Some(e) = sound.and_then(|s| s.get(8..)) {
+    if e.get(16..18) == Some(&[0, 2]) {
+      // QuickTime's version 2 entry has its own fields: the rate as a 64-bit float, then channels.
+      i.sample_rate = e.get(40..48).map_or(0, |b| f64::from_be_bytes(b.try_into().unwrap()) as u32);
+      i.channels = be32(e, 48).unwrap_or(0) as u16;
+    } else {
+      i.channels = e.get(24..26).map_or(0, |c| u16::from_be_bytes([c[0], c[1]]));
+      i.sample_rate = be32(e, 32).unwrap_or(0) >> 16;
+    }
+  }
+  Some(i)
 }
 
 /// MP3: the ID3v2 tag (title, artist, album, year), then the first audio frame's header, and
@@ -400,6 +448,36 @@ mod tests {
   }
 
   #[test]
+  fn reads_the_sound_track_of_an_mp4_or_mov() {
+    let bx = |t: &[u8], body: &[u8]| [&((body.len() + 8) as u32).to_be_bytes()[..], t, body].concat();
+    let file = |entry: &[u8]| {
+      let mut mvhd = vec![0u8; 100];
+      mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
+      mvhd[16..20].copy_from_slice(&84_000u32.to_be_bytes());
+      let hdlr = [&[0u8; 8][..], b"soun", &[0u8; 12]].concat();
+      let stsd = bx(b"stsd", &[&[0, 0, 0, 0, 0, 0, 0, 1][..], &bx(b"mp4a", entry)].concat());
+      let mdia = [bx(b"hdlr", &hdlr), bx(b"minf", &bx(b"stbl", &stsd))].concat();
+      bx(b"moov", &[bx(b"mvhd", &mvhd), bx(b"trak", &bx(b"mdia", &mdia))].concat())
+    };
+    // Offsets are 8 less than in the entry, whose size and type `bx` adds.
+    let mut v0 = vec![0u8; 28];
+    v0[16..18].copy_from_slice(&2u16.to_be_bytes());
+    v0[24..28].copy_from_slice(&(44_100u32 << 16).to_be_bytes());
+    let mut v2 = vec![0u8; 64];
+    v2[8..10].copy_from_slice(&2u16.to_be_bytes());
+    v2[16..18].copy_from_slice(&3u16.to_be_bytes());
+    v2[32..40].copy_from_slice(&48_000f64.to_be_bytes());
+    v2[40..44].copy_from_slice(&1u32.to_be_bytes());
+    for (name, entry, rate, channels) in [("v.mp4", v0, "44.1 kHz", "Stereo"), ("v.mov", v2, "48 kHz", "Mono")] {
+      let p = tmp(name, &file(&entry));
+      let rows = properties(&p);
+      let get = |k: &str| rows.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str());
+      assert_eq!((get("Length"), get("Sample Rate"), get("Channels")), (Some("1:24"), Some(rate), Some(channels)));
+      std::fs::remove_file(p).ok();
+    }
+  }
+
+  #[test]
   fn draws_the_wave_icon() {
     let img = icon("x/song.mp3");
     assert_eq!(img.dimensions(), (ICON_W, ICON_H));
@@ -408,6 +486,9 @@ mod tests {
     assert!(mid.0.iter().all(|&c| c > 230), "{mid:?}");
     assert!(img.get_pixel(4, 4).0[2] > 200 && img.get_pixel(4, 4).0[1] < 150);
     assert_ne!(icon("x/a.wav").get_pixel(4, 4), img.get_pixel(4, 4));
+    let mp4 = icon("x/voice.mp4");
+    assert!(mp4.get_pixel(4, 4).0[0] > 230 && mp4.get_pixel(4, 4).0[2] < 90);
+    assert_eq!((sound_only_kind("a.MP4"), sound_only_kind("b.mov")), (2, 3));
     assert_eq!(audio_kind("A.WAV"), Some(1));
     assert_eq!(audio_kind("b.Mp3"), Some(0));
   }

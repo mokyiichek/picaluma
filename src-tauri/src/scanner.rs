@@ -196,6 +196,8 @@ pub struct Meta {
   pub lat: Option<f64>,
   pub lon: Option<f64>,
   pub exif: String,
+  /// An MP4 / MOV with no picture: listed with the sound files.
+  pub sound_only: bool,
 }
 
 pub fn spawn_rescan(app: AppHandle) {
@@ -743,8 +745,8 @@ fn save_metas(db: &Arc<Mutex<Connection>>, metas: &[(&Pending, Meta)]) {
   for (p, m) in metas {
     let _ = tx.execute(
       "UPDATE photos SET taken = COALESCE(taken_set, ?1), width = ?2, height = ?3, orientation = ?4, make = ?5, model = ?6,
-         has_gps = ?7, exif = ?8, lat = ?10, lon = ?11, meta_done = 1 WHERE id = ?9",
-      params![m.taken, m.width, m.height, m.orientation, m.make, m.model, m.has_gps as i64, m.exif, p.id, m.lat, m.lon],
+         has_gps = ?7, exif = ?8, lat = ?10, lon = ?11, sound_only = ?12, meta_done = 1 WHERE id = ?9",
+      params![m.taken, m.width, m.height, m.orientation, m.make, m.model, m.has_gps as i64, m.exif, p.id, m.lat, m.lon, m.sound_only as i64],
     );
     if !m.make.is_empty() || !m.model.is_empty() {
       let _ = db::reindex_photo(&tx, p.id);
@@ -840,9 +842,6 @@ fn index_file(p: &Pending) -> Meta {
     return meta;
   }
   if formats::is_audio(&p.path) {
-    // The wave icon's shape, so sound files sit in the grid like pictures.
-    meta.width = crate::audio::ICON_W as i64;
-    meta.height = crate::audio::ICON_H as i64;
     return meta;
   }
   if formats::is_video(&p.path) {
@@ -861,6 +860,7 @@ fn index_file(p: &Pending) -> Meta {
     meta.taken = taken.map(|t| local_naive_secs(SystemTime::UNIX_EPOCH + Duration::from_secs(t.max(0) as u64)));
     meta.width = w;
     meta.height = h;
+    meta.sound_only = w == 0 && formats::is_sound_only(&p.path);
     return meta;
   }
   let mut ex = exif::Reader::new().read_from_container(&mut Cursor::new(&bytes));
@@ -892,7 +892,7 @@ pub(crate) fn exif_properties(path: &str) -> Option<Vec<(String, String)>> {
     return None;
   }
   if formats::is_video(path) {
-    return Some(Vec::new());
+    return Some(if formats::is_sound_only(path) { crate::audio::properties(path) } else { Vec::new() });
   }
   if formats::is_pdf(path) {
     let sizes = crate::pdf::page_sizes(path).ok()?;
@@ -1086,7 +1086,7 @@ fn spaced(name: &str) -> String {
 }
 
 fn empty_meta() -> Meta {
-  Meta { width: 0, height: 0, taken: None, orientation: 1, make: String::new(), model: String::new(), has_gps: false, lat: None, lon: None, exif: "[]".into() }
+  Meta { width: 0, height: 0, taken: None, orientation: 1, make: String::new(), model: String::new(), has_gps: false, lat: None, lon: None, exif: "[]".into(), sound_only: false }
 }
 
 fn fill_exif(meta: &mut Meta, ex: &exif::Exif) {

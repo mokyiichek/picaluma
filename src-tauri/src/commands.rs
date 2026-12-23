@@ -77,7 +77,8 @@ pub struct Snapshot {
   pdfs: Vec<i64>,
   /// Word, Excel and PowerPoint files: id and kind (0 Word, 1 Excel, 2 PowerPoint).
   office: Vec<(i64, u8)>,
-  /// MP3 and WAV sound files: id and kind (0 MP3, 1 WAV), shown with a wave icon and a badge.
+  /// Sound files: id and kind (0 MP3, 1 WAV, 2 MP4 and 3 MOV without a picture), shown with a
+  /// wave icon and a badge.
   audio: Vec<(i64, u8)>,
   /// Picture › Hide: hidden pictures (shown with View › Hidden Pictures).
   hidden: Vec<i64>,
@@ -206,7 +207,7 @@ fn build_snapshot(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
   let recent_since = chrono::Local::now().naive_local().and_utc().timestamp() - 30 * 86_400;
   // Unsorted (one pass over the table); each folder is sorted below. Sorting the whole library
   // in SQL took seconds on a big library.
-  let mut stmt = conn.prepare("SELECT id, folder_id, starred, has_gps, edits, name, hidden, mtime, taken, size, xmp FROM photos")?;
+  let mut stmt = conn.prepare("SELECT id, folder_id, starred, has_gps, edits, name, hidden, mtime, taken, size, xmp, sound_only FROM photos")?;
   let mut rows = stmt.query([])?;
   while let Some(r) = rows.next()? {
     let id: i64 = r.get(0)?;
@@ -219,7 +220,9 @@ fn build_snapshot(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
     if r.get::<_, i64>(3)? != 0 {
       geotagged.push(id);
     }
-    if crate::formats::is_video(&name) {
+    if r.get::<_, i64>(11)? != 0 {
+      audio.push((id, crate::audio::sound_only_kind(&name)));
+    } else if crate::formats::is_video(&name) {
       videos.push(id);
     } else if crate::formats::is_pdf(&name) {
       pdfs.push(id);

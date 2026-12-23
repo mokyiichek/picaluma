@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.68 — 2026-12-23
+
+- Mac: fixed movies left as blank grey boxes. One file macOS couldn't make a thumbnail for could stop all the thumbnails after it.
+- MP4 and MOV files that have only sound (voice recordings, music) are now shown like MP3 and WAV: an orange wave icon, an MP4 or MOV badge, the sound player, and the length and sound details in Properties.
+- MP3 and WAV files no longer show a picture size.
+
 ## 0.7.67 — 2026-12-11
 
 - MP3 and WAV sound files are now shown in your folders, each with a wave icon and an MP3 or WAV badge.

@@ -68,7 +68,7 @@ interface State {
   pdfs: Set<number>;
   /** Word (0), Excel (1) and PowerPoint (2) files, opened in the document viewer. */
   office: Map<number, number>;
-  /** MP3 (0) and WAV (1) sound files: a wave icon in the grid, played in the viewer. */
+  /** Sound files: MP3 (0), WAV (1), and MP4 (2) or MOV (3) without a picture. A wave icon in the grid, played in the viewer. */
   audio: Map<number, number>;
   /** Photos with faces (Faces filter). */
   faced: Set<number>;

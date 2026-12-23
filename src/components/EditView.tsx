@@ -478,7 +478,7 @@ function VideoStage({ id, photo, active }: { id: number; photo: Photo | null; ac
   );
 }
 
-/** Plays an MP3 or WAV file under its wave icon (streamed like a movie). `/` plays or pauses, `,` and `.` jump 5 seconds. */
+/** Plays a sound file (MP3, WAV, or an MP4 / MOV without a picture) under its wave icon (streamed like a movie). `/` plays or pauses, `,` and `.` jump 5 seconds. */
 function AudioStage({ id, photo, active }: { id: number; photo: Photo | null; active: boolean }) {
   const ref = useRef<HTMLAudioElement>(null);
   const [failed, setFailed] = useState(false);

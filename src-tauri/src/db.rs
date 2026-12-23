@@ -171,6 +171,11 @@ fn salvage(conn: &Connection, damaged: &Path) {
   let _ = conn.execute("DETACH DATABASE old", []);
 }
 
+const SOUND_ONLY_STEP: &str = "ALTER TABLE photos ADD COLUMN sound_only INTEGER NOT NULL DEFAULT 0;
+   UPDATE photos SET meta_done = 0 WHERE width = 0 AND cloud = 0
+     AND (name LIKE '%.mp4' OR name LIKE '%.m4v' OR name LIKE '%.mov' OR name LIKE '%.qt' OR name LIKE '%.3gp' OR name LIKE '%.3g2');
+   UPDATE photos SET width = 0, height = 0 WHERE name LIKE '%.mp3' OR name LIKE '%.wav' OR name LIKE '%.wave';";
+
 /// Additive migrations for libraries created by older versions.
 fn migrate(conn: &Connection) -> rusqlite::Result<()> {
   let has = |col: &str| -> rusqlite::Result<bool> {
@@ -275,6 +280,11 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch("ALTER TABLE photos ADD COLUMN xmp INTEGER NOT NULL DEFAULT 0; ALTER TABLE photos ADD COLUMN xmp_done INTEGER NOT NULL DEFAULT 0;")?;
   }
   conn.execute_batch("CREATE INDEX IF NOT EXISTS photos_xmp_pending ON photos(folder_id) WHERE xmp_done = 0;")?;
+  // v0.7.68: MP4 / MOV files with sound but no picture are shown as sound files. Movies whose frame
+  // size wasn't found are read once more to tell. (0.7.67 stored the icon's size for MP3 and WAV.)
+  if !has("sound_only")? {
+    conn.execute_batch(SOUND_ONLY_STEP)?;
+  }
   if !has("faces_done")? {
     conn.execute_batch("ALTER TABLE photos ADD COLUMN faces_done INTEGER NOT NULL DEFAULT 0")?;
   }
@@ -385,6 +395,27 @@ pub fn refresh_folder(conn: &Connection, folder_id: i64) -> rusqlite::Result<()>
     [folder_id],
   )?;
   Ok(())
+}
+
+#[cfg(test)]
+mod sound_only_tests {
+  use super::*;
+
+  #[test]
+  fn upgrading_reads_movies_without_a_size_once_more() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn
+      .execute_batch(
+        "CREATE TABLE photos(id INTEGER PRIMARY KEY, name TEXT, width INTEGER, height INTEGER, cloud INTEGER, meta_done INTEGER);
+         INSERT INTO photos(name, width, height, cloud, meta_done) VALUES
+           ('voice.MP4', 0, 0, 0, 1), ('movie.mp4', 576, 1024, 0, 1), ('online.mp4', 0, 0, 1, 1), ('broken.jpg', 0, 0, 0, 1), ('song.mp3', 480, 360, 0, 1);",
+      )
+      .unwrap();
+    conn.execute_batch(SOUND_ONLY_STEP).unwrap();
+    let again: Vec<String> = conn.prepare("SELECT name FROM photos WHERE meta_done = 0").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    assert_eq!(again, ["voice.MP4"]);
+    assert_eq!(conn.query_row("SELECT width FROM photos WHERE name = 'song.mp3'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+  }
 }
 
 #[cfg(test)]

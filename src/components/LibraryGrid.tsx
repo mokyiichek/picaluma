@@ -44,7 +44,7 @@ function moveGrid(el: HTMLElement, top: number, why: string) {
 const loadedThumbs = new Set<number>();
 /** Corner labels of Word, Excel and PowerPoint files. */
 const OFFICE_BADGE = ["DOC", "XLS", "PPT"];
-const AUDIO_BADGE = ["MP3", "WAV"];
+const AUDIO_BADGE = ["MP3", "WAV", "MP4", "MOV"];
 /** A picture's rotation from its edits (0, 90, 180 or 270). */
 function rotationOf(edits: { op: string; v?: number }[] | undefined): number {
   let r = 0;

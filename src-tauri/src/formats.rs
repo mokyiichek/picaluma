@@ -169,6 +169,77 @@ pub fn raw_preview(src: &[u8]) -> Option<&[u8]> {
   best.map(|(at, _)| &src[at..])
 }
 
+/// An MP4 / MOV / 3GP with sound but no picture (voice recordings, exported music). It gets the
+/// wave icon: there is no frame to show, and macOS Quick Look never returns when asked for one.
+/// False whenever the file's track list can't be read.
+pub fn is_sound_only(path: &str) -> bool {
+  matches!(ext(Path::new(path)).as_str(), "mp4" | "m4v" | "mov" | "qt" | "3gp" | "3g2")
+    && std::fs::File::open(path).ok().and_then(|mut f| read_moov(&mut f)).is_some_and(|moov| {
+      let kinds = track_kinds(&moov);
+      kinds.contains(b"soun") && !kinds.contains(b"vide")
+    })
+}
+
+/// The body of the top-level 'moov' box, found by hopping from box to box (it may be at the end
+/// of a file of several GB, so nothing else is read).
+pub(crate) fn read_moov(f: &mut (impl std::io::Read + std::io::Seek)) -> Option<Vec<u8>> {
+  use std::io::SeekFrom;
+  const MAX: u64 = 64 << 20;
+  let len = f.seek(SeekFrom::End(0)).ok()?;
+  let mut at = 0u64;
+  while at + 8 <= len {
+    f.seek(SeekFrom::Start(at)).ok()?;
+    let mut h = [0u8; 16];
+    f.read_exact(&mut h[..8]).ok()?;
+    let (mut size, mut head) = (u32::from_be_bytes([h[0], h[1], h[2], h[3]]) as u64, 8);
+    if size == 1 {
+      f.read_exact(&mut h[8..]).ok()?;
+      size = u64::from_be_bytes(h[8..].try_into().unwrap());
+      head = 16;
+    } else if size == 0 {
+      size = len - at; // to the end of the file
+    }
+    if size < head {
+      return None;
+    }
+    if &h[4..8] == b"moov" {
+      let n = size - head;
+      if n > MAX || at + size > len {
+        return None;
+      }
+      let mut body = vec![0; n as usize];
+      f.read_exact(&mut body).ok()?;
+      return Some(body);
+    }
+    at = at.checked_add(size)?;
+  }
+  None
+}
+
+/// The boxes inside a box: (type, body).
+pub(crate) fn boxes(mut b: &[u8]) -> Vec<(&[u8], &[u8])> {
+  let mut out = Vec::new();
+  while b.len() >= 8 {
+    let size = u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize;
+    if size < 8 || size > b.len() {
+      break;
+    }
+    out.push((&b[4..8], &b[8..size]));
+    b = &b[size..];
+  }
+  out
+}
+
+/// Each track's media type ("vide", "soun", "tmcd"…), from moov › trak › mdia › hdlr.
+fn track_kinds(moov: &[u8]) -> Vec<[u8; 4]> {
+  let inside = |b, name: &'static [u8]| boxes(b).into_iter().filter(move |(t, _)| *t == name).map(|(_, body)| body);
+  inside(moov, b"trak")
+    .flat_map(|t| inside(t, b"mdia"))
+    .flat_map(|m| inside(m, b"hdlr"))
+    .filter_map(|h| h.get(8..12)?.try_into().ok())
+    .collect()
+}
+
 /// Creation time and frame size from an MP4 / MOV / 3GP header ('mvhd' and 'tkhd' boxes).
 /// Returns (naive-local-free UTC seconds, width, height).
 pub fn video_info(head: &[u8]) -> (Option<i64>, i64, i64) {
@@ -256,6 +327,27 @@ mod tests {
     let preview = raw_preview(&raw).expect("preview found");
     let size = imagesize::blob_size(preview).unwrap();
     assert_eq!((size.width, size.height), (1200, 800));
+  }
+
+  #[test]
+  fn tells_sound_only_mp4_from_a_movie() {
+    let bx = |t: &[u8], body: &[u8]| [&((body.len() + 8) as u32).to_be_bytes()[..], t, body].concat();
+    let trak = |kind: &[u8]| bx(b"trak", &bx(b"mdia", &bx(b"hdlr", &[&[0u8; 8][..], kind, &[0u8; 12][..]].concat())));
+    let check = |name: &str, bytes: &[u8]| {
+      let p = std::env::temp_dir().join(format!("picaluma-sound-{}-{name}", std::process::id()));
+      std::fs::write(&p, bytes).unwrap();
+      let r = is_sound_only(&p.to_string_lossy());
+      std::fs::remove_file(&p).ok();
+      r
+    };
+    let head = [bx(b"ftyp", b"isom"), bx(b"mdat", &[7; 5000])].concat();
+    let sound = [head.clone(), bx(b"moov", &trak(b"soun"))].concat();
+    let movie = [head.clone(), bx(b"moov", &[trak(b"soun"), trak(b"vide")].concat())].concat();
+    assert!(check("a.mp4", &sound) && check("b.MOV", &sound));
+    assert!(!check("c.mp4", &movie));
+    // Cut short, no track list, not an MP4 at all, or another container: left to the system.
+    assert!(!check("d.mp4", &sound[..sound.len() - 6]) && !check("e.mp4", &head) && !check("f.mp4", b"nonsense, really"));
+    assert!(!check("g.avi", &sound));
   }
 
   #[test]

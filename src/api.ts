@@ -113,7 +113,7 @@ export interface Snapshot {
   pdfs?: number[];
   /** Word, Excel and PowerPoint files: [id, 0 Word | 1 Excel | 2 PowerPoint]. */
   office?: [number, number][];
-  /** MP3 and WAV sound files: [id, 0 MP3 | 1 WAV]. */
+  /** Sound files: [id, 0 MP3 | 1 WAV | 2 MP4 | 3 MOV] (MP4 and MOV with sound but no picture). */
   audio?: [number, number][];
   hidden: number[];
   recent: number[];
