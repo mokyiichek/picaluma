@@ -141,6 +141,11 @@ pub fn run() {
       let _ = win.maximize();
       Ok(())
     })
+    .on_window_event(|window, event| {
+      if let tauri::WindowEvent::Focused(focused) = event {
+        watch::window_focused(window.app_handle(), *focused);
+      }
+    })
     // Thumbnails and full photos are served over custom schemes so the webview can
     // stream thousands of images without base64 round-trips through IPC.
     .register_asynchronous_uri_scheme_protocol("thumb", |ctx, request, responder| {

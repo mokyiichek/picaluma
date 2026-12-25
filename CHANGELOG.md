@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.69 — 2026-12-25
+
+- Folder changes show up faster: new, renamed, moved and deleted folders and files now appear within seconds, even while a full scan or a long sync is running.
+- Nothing gets missed: when you come back to the Picaluma window, and every few minutes, it quickly checks all watched folders for changes Windows or macOS didn't report. On Windows this includes USB sticks and Google Drive.
+- Changing something in a large folder no longer makes Picaluma read everything below it again.
+- A drive that was disconnected is watched again when it comes back, without restarting Picaluma.
+
 ## 0.7.68 — 2026-12-23
 
 - Mac: fixed movies left as blank grey boxes. One file macOS couldn't make a thumbnail for could stop all the thumbnails after it.

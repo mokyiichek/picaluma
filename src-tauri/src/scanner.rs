@@ -136,10 +136,9 @@ fn is_online_only(_md: &std::fs::Metadata) -> bool {
   false
 }
 
-/// Google Drive for desktop on Windows mounts a streaming drive (volume "Google Drive") that marks
-/// nothing as online-only, yet reading any file downloads it. Treat all of it as cloud.
+/// Windows: the label and file system of the volume a path is on.
 #[cfg(windows)]
-pub fn is_streaming_volume(path: &Path) -> bool {
+fn volume_info(path: &Path) -> Option<(String, String)> {
   #[link(name = "kernel32")]
   extern "system" {
     fn GetVolumePathNameW(file: *const u16, volume: *mut u16, len: u32) -> i32;
@@ -157,9 +156,10 @@ pub fn is_streaming_volume(path: &Path) -> bool {
   let wide: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect();
   let mut root = [0u16; 512];
   let mut label = [0u16; 261];
+  let mut fs = [0u16; 261];
   unsafe {
     if GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) == 0 {
-      return false;
+      return None;
     }
     let ok = GetVolumeInformationW(
       root.as_ptr(),
@@ -168,15 +168,29 @@ pub fn is_streaming_volume(path: &Path) -> bool {
       std::ptr::null_mut(),
       std::ptr::null_mut(),
       std::ptr::null_mut(),
-      std::ptr::null_mut(),
-      0,
+      fs.as_mut_ptr(),
+      fs.len() as u32,
     );
     if ok == 0 {
-      return false;
+      return None;
     }
   }
-  let len = label.iter().position(|&c| c == 0).unwrap_or(0);
-  String::from_utf16_lossy(&label[..len]).eq_ignore_ascii_case("Google Drive")
+  let text = |s: &[u16]| String::from_utf16_lossy(&s[..s.iter().position(|&c| c == 0).unwrap_or(0)]);
+  Some((text(&label), text(&fs)))
+}
+
+/// Google Drive for desktop on Windows mounts a streaming drive (volume "Google Drive") that marks
+/// nothing as online-only, yet reading any file downloads it. Treat all of it as cloud.
+#[cfg(windows)]
+pub fn is_streaming_volume(path: &Path) -> bool {
+  volume_info(path).is_some_and(|(label, _)| label.eq_ignore_ascii_case("Google Drive"))
+}
+
+/// Windows doesn't update a folder's modification time on FAT and exFAT volumes (USB sticks,
+/// memory cards, Google Drive's streaming drive).
+#[cfg(windows)]
+pub(crate) fn has_folder_times(path: &Path) -> bool {
+  !volume_info(path).is_some_and(|(_, fs)| fs.to_ascii_uppercase().contains("FAT"))
 }
 
 #[cfg(not(windows))]
@@ -235,6 +249,7 @@ fn run_scan(app: &AppHandle) {
   let mut last_emit = Instant::now() - EVENT_THROTTLE;
   let mut seen: Vec<String> = Vec::new();
 
+  crate::watch::set_listing(app, true);
   for root in &roots {
     let t = Instant::now();
     let before = progress.photos_found;
@@ -242,6 +257,7 @@ fn run_scan(app: &AppHandle) {
     log::info!("listed {root}: {} photos in {:?}", progress.photos_found - before, t.elapsed());
   }
   prune_missing_folders(&db, &roots, &excluded, &seen);
+  crate::watch::set_listing(app, false);
   let _ = app.emit("library-changed", ());
   log::info!("listing finished: {} folders, {} photos in {:?}", progress.folders_seen, progress.photos_found, started.elapsed());
 
@@ -345,6 +361,7 @@ fn list_root(
   for entry in walker.filter_map(Result::ok) {
     let dir = entry.path();
     progress.folders_seen += 1;
+    crate::watch::note_scanned(app, dir);
     match list_dir(db, dir, streaming) {
       Ok(Some((count, changed))) => {
         seen.push(dir.to_string_lossy().into_owned());
@@ -364,9 +381,38 @@ fn list_root(
   }
 }
 
+/// One listing of a folder at a time: a full scan and a live update can reach the same folder
+/// together, and the one that read the files first must not write its older list last.
+struct Busy(String);
+
+static BUSY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+impl Busy {
+  fn wait(dir: &Path) -> Busy {
+    let key = normalize(&dir.to_string_lossy());
+    loop {
+      {
+        let mut busy = BUSY.lock().unwrap();
+        if !busy.contains(&key) {
+          busy.push(key.clone());
+          return Busy(key);
+        }
+      }
+      std::thread::sleep(Duration::from_millis(5));
+    }
+  }
+}
+
+impl Drop for Busy {
+  fn drop(&mut self) {
+    BUSY.lock().unwrap().retain(|k| *k != self.0);
+  }
+}
+
 /// Record one directory from metadata only. Returns Some((picture count, changed)) or None if
 /// the directory holds no pictures.
 fn list_dir(db: &Arc<Mutex<Connection>>, dir: &Path, streaming: bool) -> rusqlite::Result<Option<(usize, bool)>> {
+  let _busy = Busy::wait(dir);
   let real = settle_case(db, dir)?;
   let dir = real.as_path();
   let files = list_images(dir, streaming);
@@ -770,27 +816,58 @@ pub(crate) fn scan_folder_now(app: &AppHandle, folder_id: i64) {
   let path: Option<String> = db.lock().unwrap().query_row("SELECT path FROM folders WHERE id = ?1", [folder_id], |r| r.get(0)).ok();
   let Some(path) = path else { return };
   let started = Instant::now();
-  let _ = list_folder(&db, Path::new(&path));
+  let count = index_folder(app, &db, folder_id, false, |done, _| {
+    if done > 0 {
+      let _ = app.emit("library-changed", ());
+    }
+  });
+  let _ = app.emit("library-changed", ());
+  log::info!("priority scan of {path}: {count} pictures indexed in {:?}", started.elapsed());
+}
+
+/// Indexes one folder's new and changed pictures. `polite` lets on-screen thumbnails go first.
+/// `report` gets (0, pictures to index) at the start, then (pictures done, total) per batch.
+pub(crate) fn index_folder(app: &AppHandle, db: &Arc<Mutex<Connection>>, folder_id: i64, polite: bool, mut report: impl FnMut(u64, u64)) -> usize {
   let pending: Vec<Pending> = {
     let conn = db.lock().unwrap();
-    let Ok(mut stmt) = conn.prepare("SELECT id, folder_id, path FROM photos WHERE folder_id = ?1 AND meta_done = 0 ORDER BY name") else { return };
+    let Ok(mut stmt) = conn.prepare("SELECT id, folder_id, path FROM photos WHERE folder_id = ?1 AND meta_done = 0 ORDER BY name") else { return 0 };
     let rows = stmt.query_map([folder_id], |r| Ok(Pending { id: r.get(0)?, folder_id: r.get(1)?, path: r.get(2)? }));
     match rows {
       Ok(rows) => rows.filter_map(Result::ok).collect(),
-      Err(_) => return,
+      Err(_) => return 0,
     }
   };
   if !pending.is_empty() {
+    let total = pending.len() as u64;
+    report(0, total);
+    let queue = app.state::<AppState>().thumbs.clone();
     let pool = rayon::ThreadPoolBuilder::new().num_threads(INDEX_THREADS).thread_name(|i| format!("priority-{i}")).build().unwrap();
     for batch in pending.chunks(INDEX_BATCH) {
-      let metas: Vec<(&Pending, Meta)> = pool.install(|| batch.par_iter().map(|p| (p, index_file(p))).collect());
-      save_metas(&db, &metas);
-      let _ = app.emit("library-changed", ());
+      let metas: Vec<(&Pending, Meta)> = pool.install(|| {
+        batch
+          .par_iter()
+          .map(|p| {
+            while polite && queue.pending() > 0 {
+              std::thread::sleep(Duration::from_millis(30));
+            }
+            (p, index_file(p))
+          })
+          .collect()
+      });
+      save_metas(db, &metas);
+      report(batch.len() as u64, total);
     }
   }
-  crate::xmp::read_pending(app, &db, &mut ScanProgress::default(), Some(folder_id));
-  let _ = app.emit("library-changed", ());
-  log::info!("priority scan of {path}: {} pictures indexed in {:?}", pending.len(), started.elapsed());
+  crate::xmp::read_pending(app, db, &mut ScanProgress::default(), Some(folder_id));
+  pending.len()
+}
+
+/// A folder's id in the library, also when the disk spells its capitals differently.
+pub(crate) fn folder_id(db: &Arc<Mutex<Connection>>, dir: &Path) -> Option<i64> {
+  let conn = db.lock().unwrap();
+  let dir = dir.to_string_lossy();
+  let find = |sql: &str| conn.query_row(sql, [&dir], |r| r.get(0)).ok();
+  find("SELECT id FROM folders WHERE path = ?1").or_else(|| find("SELECT id FROM folders WHERE path = ?1 COLLATE NOCASE"))
 }
 
 /// A watched folder changed by Picaluma itself (pictures copied in, or copies taken out): listed
@@ -1261,7 +1338,7 @@ fn normalize(p: &str) -> String {
   s
 }
 
-fn is_excluded(path: &Path, excluded: &[String]) -> bool {
+pub(crate) fn is_excluded(path: &Path, excluded: &[String]) -> bool {
   let p = normalize(&path.to_string_lossy());
   excluded.iter().any(|x| p.starts_with(x.as_str()))
 }
@@ -1275,10 +1352,15 @@ pub(crate) fn is_image(path: &Path) -> bool {
   formats::is_media(path)
 }
 
+/// The watched folder a path is in.
+pub(crate) fn root_of<'a>(path: &Path, roots: &'a [String]) -> Option<&'a str> {
+  let p = normalize(&path.to_string_lossy());
+  roots.iter().find(|r| p.starts_with(normalize(r).as_str())).map(String::as_str)
+}
+
 /// Inside a watched folder, not excluded, and not inside a folder the scanner skips.
 pub(crate) fn is_watched(path: &Path, roots: &[String], excluded: &[String]) -> bool {
-  let p = normalize(&path.to_string_lossy());
-  let Some(root) = roots.iter().find(|r| p.starts_with(normalize(r).as_str())) else { return false };
+  let Some(root) = root_of(path, roots) else { return false };
   if is_excluded(path, excluded) {
     return false;
   }
@@ -1317,20 +1399,23 @@ pub(crate) fn list_folder(db: &Arc<Mutex<Connection>>, dir: &Path) -> rusqlite::
 }
 
 /// Lists a folder and all folders inside it (a folder created or moved into a watched folder).
-pub(crate) fn list_tree(db: &Arc<Mutex<Connection>>, tree: &Path, excluded: &[String]) {
+/// Returns the folders with new or changed pictures.
+pub(crate) fn list_tree(db: &Arc<Mutex<Connection>>, tree: &Path, excluded: &[String], known: &crate::watch::Known) -> Vec<PathBuf> {
   let tree = disk_case(tree);
   let streaming = is_streaming_volume(&tree);
   let walker = WalkDir::new(&tree).follow_links(false).into_iter().filter_entry(|e| {
     e.file_type().is_dir() && (e.depth() == 0 || (!skip_dir(e.path()) && !is_excluded(e.path(), excluded)))
   });
+  let mut changed = Vec::new();
   for entry in walker.filter_map(Result::ok) {
-    let _ = list_dir(db, entry.path(), streaming);
+    crate::watch::note(known, entry.path());
+    match list_dir(db, entry.path(), streaming) {
+      Ok(Some((_, true))) => changed.push(entry.into_path()),
+      Ok(_) => {}
+      Err(e) => log::warn!("list {}: {e}", entry.path().display()),
+    }
   }
-}
-
-/// Indexes pictures added by a live update, with the scanning pop-up's progress.
-pub(crate) fn index_new(app: &AppHandle, db: &Arc<Mutex<Connection>>, progress: &mut ScanProgress) {
-  index_pending(app, db, progress);
+  changed
 }
 
 #[cfg(test)]
@@ -1524,7 +1609,7 @@ mod tests {
     assert!(!is_watched(&trip.join("a.jpg"), &roots, &excluded), "excluded folders are not watched");
     assert!(is_image(Path::new("x/IMG_1.JPG")) && !is_image(Path::new("x/IMG_1.jpg.crdownload")));
 
-    list_tree(&conn, &root.join("Trip"), &[]);
+    list_tree(&conn, &root.join("Trip"), &[], &Default::default());
     let count = |c: &Arc<Mutex<Connection>>| -> i64 { c.lock().unwrap().query_row("SELECT COUNT(*) FROM photos", [], |r| r.get(0)).unwrap() };
     assert_eq!(count(&conn), 1, "a folder moved in is listed with its subfolders");
     std::fs::remove_dir_all(root.join("Trip")).unwrap();
