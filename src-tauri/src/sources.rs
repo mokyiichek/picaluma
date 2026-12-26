@@ -102,36 +102,30 @@ pub fn refresh(app: AppHandle) {
   });
 }
 
-const PHONE_SEEN: &str = "phone_seen";
+/// How far the phone's change history was read, after "all " or "some " (the access it was read with).
+const PHONE_MARK: &str = "phone_mark";
 
-/// The first time reads the whole photo library; afterwards only what changed since, because
-/// going through a big one takes half a minute.
+/// The first time reads the whole photo library; afterwards only what its change history lists,
+/// because going through half a million pictures takes half a minute.
 fn read_phone(state: &AppState, tell: &mut Teller) {
-  if !matches!(phone::access(), "all" | "some") {
+  let access = phone::access();
+  if !matches!(access, "all" | "some") {
     return;
   }
   let started = Instant::now();
-  let (seen, known) = {
+  let (mark, known) = {
     let conn = state.db.lock().unwrap();
-    let seen: Option<String> = conn.query_row("SELECT value FROM meta WHERE key = ?1", [PHONE_SEEN], |r| r.get(0)).ok();
-    (seen.and_then(|s| s.parse::<i64>().ok()), remote::count(&conn, PHONE).unwrap_or(0))
+    let mark: Option<String> = conn.query_row("SELECT value FROM meta WHERE key = ?1", [PHONE_MARK], |r| r.get(0)).ok();
+    (mark, remote::count(&conn, PHONE).unwrap_or(0))
   };
   // Taken before reading, so a picture arriving meanwhile is read next time.
-  let newest = phone::newest_change();
+  let now = phone::history_mark();
+  // With only some pictures allowed, choosing others isn't a change of the photo library.
+  let since = mark.as_deref().filter(|_| access == "all").and_then(|m| m.strip_prefix("all "));
   let result = (|| {
-    if let Some(items) = seen.and_then(|t| phone::changed_since(t, 2000)) {
-      let mut changed = remote::put(&mut state.db.lock().unwrap(), &items, false)?;
-      log::info!("photo library: {changed} new or changed, {:?}", started.elapsed());
-      let there = phone::count();
-      let mut have = remote::count(&state.db.lock().unwrap(), PHONE)?;
-      if have != there {
-        let gone = remote::keep_only(&state.db, PHONE, &phone::paths())?;
-        have -= gone;
-        changed += gone;
-      }
-      if have == there {
-        return Ok(changed);
-      }
+    if let Some((items, gone)) = since.and_then(|m| phone::changes_since(m, 5000)) {
+      let mut conn = state.db.lock().unwrap();
+      return Ok(remote::put(&mut conn, &items, false)? + remote::remove(&mut conn, &gone)?);
     }
     if known == 0 {
       // The newest pictures at once, while the rest is still being read.
@@ -146,7 +140,9 @@ fn read_phone(state: &AppState, tell: &mut Teller) {
     Ok(changed) => {
       tell.any |= changed > 0;
       log::info!("photo library: {changed} changed, read in {:?}", started.elapsed());
-      let _ = state.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [PHONE_SEEN, &newest.to_string()]);
+      if let Some(now) = now {
+        let _ = state.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [PHONE_MARK, &format!("{access} {now}")]);
+      }
     }
     Err(e) => log::error!("photo library: {e}"),
   }

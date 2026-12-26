@@ -13,17 +13,11 @@ pub fn ask() -> &'static str {
 pub fn list(_limit: usize) -> Vec<Item> {
   Vec::new()
 }
-pub fn changed_since(_since: i64, _most: usize) -> Option<Vec<Item>> {
+pub fn history_mark() -> Option<String> {
   None
 }
-pub fn newest_change() -> i64 {
-  0
-}
-pub fn count() -> usize {
-  0
-}
-pub fn paths() -> std::collections::HashSet<String> {
-  Default::default()
+pub fn changes_since(_mark: &str, _most: usize) -> Option<(Vec<Item>, Vec<String>)> {
+  None
 }
 pub fn picture(_path: &str, _edge: u32, _quality: f64) -> Result<Vec<u8>, String> {
   Err(LATER.into())

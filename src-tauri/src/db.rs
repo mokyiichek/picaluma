@@ -371,7 +371,7 @@ pub fn compact(conn: &Connection) -> rusqlite::Result<()> {
   Ok(())
 }
 
-/// v0.7.70: pictures sorted by date are newest first, like everything else sorted by date. Before,
+/// v0.7.71: pictures sorted by date are newest first, like everything else sorted by date. Before,
 /// they were oldest first and "Reverse order" gave newest first; those folders keep what they show.
 fn newest_first(conn: &Connection) -> rusqlite::Result<()> {
   if conn.prepare("SELECT 1 FROM meta WHERE key = 'newest_first'")?.exists([])? {

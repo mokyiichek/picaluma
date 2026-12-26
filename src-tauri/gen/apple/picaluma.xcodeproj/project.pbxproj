@@ -211,7 +211,7 @@
 			path = picaluma;
 			sourceTree = "<group>";
 		};
-		"TEMP_CECC71E8-8A8A-4644-9626-482BC3EF2320" /* arm64 */ = {
+		"TEMP_CF3DE38A-74FA-4B45-9972-3C9F03F36783" /* arm64 */ = {
 			isa = PBXGroup;
 			children = (
 			);

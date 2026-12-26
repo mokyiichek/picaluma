@@ -1,8 +1,9 @@
 # Changelog
 
-## 0.7.70 — 2026-12-26
+## 0.7.71 — 2026-12-26
 
 - One rule for sorting everywhere: dates newest first, names A to Z, sizes biggest first. Pictures inside a folder used to be oldest first while the folders were newest first. The sort menus now say which way they go ("Newest First", "Oldest First") instead of "Reverse". Folders you had reversed keep the order you see.
+- New: sort the pictures in a folder or album by Recent Changes (right-click › Sort Folder By), to find what you just edited.
 
 ## 0.7.69 — 2026-12-25
 

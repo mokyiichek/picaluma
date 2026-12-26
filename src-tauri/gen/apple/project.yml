@@ -56,8 +56,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.7.70
-        CFBundleVersion: "0.7.70"
+        CFBundleShortVersionString: 0.7.71
+        CFBundleVersion: "0.7.71"
         CFBundleDisplayName: Picaluma
         ITSAppUsesNonExemptEncryption: false
         NSPhotoLibraryUsageDescription: Picaluma shows the photos and videos on your phone. They stay on your phone and are never changed.

@@ -166,17 +166,6 @@ pub fn count(conn: &Connection, prefix: &str) -> rusqlite::Result<usize> {
   conn.query_row("SELECT COUNT(*) FROM photos WHERE path >= ?1 AND path < ?2", params![format!("{prefix}/"), format!("{prefix}0")], |r| r.get::<_, i64>(0)).map(|n| n as usize)
 }
 
-/// Takes out the pictures of a source that aren't among `live`.
-pub fn keep_only(db: &Arc<Mutex<Connection>>, prefix: &str, live: &std::collections::HashSet<String>) -> rusqlite::Result<usize> {
-  let mut conn = db.lock().unwrap();
-  let gone: Vec<String> = {
-    let mut stmt = conn.prepare("SELECT path FROM photos WHERE path >= ?1 AND path < ?2")?;
-    let rows = stmt.query_map(params![format!("{prefix}/"), format!("{prefix}0")], |r| r.get::<_, String>(0))?;
-    rows.filter_map(Result::ok).filter(|p| !live.contains(p)).collect()
-  };
-  if gone.is_empty() { Ok(0) } else { remove(&mut conn, &gone) }
-}
-
 /// Makes the library match a source's complete listing. `each` runs after every batch written.
 pub fn replace_all(db: &Arc<Mutex<Connection>>, prefix: &str, items: &[Item], online: bool, mut each: impl FnMut(usize)) -> rusqlite::Result<(usize, usize)> {
   let known: Vec<String> = {

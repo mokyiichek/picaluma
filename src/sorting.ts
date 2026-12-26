@@ -1,6 +1,6 @@
 /** The one standard for sorting, on the desktop and on phones, for folders, pictures and albums:
  *  dates newest first, names A to Z, sizes biggest first. Reversed is the opposite. Menus always
- *  say which way it goes. The core sorts pictures the same way (build_snapshot in commands.rs). */
+ *  list Date, Recent Changes, Name, Size, and say which way it goes. The core sorts pictures the same way (build_snapshot in commands.rs). */
 export function directions(sort: string): [standard: string, reversed: string] {
   switch (sort) {
     case "name":

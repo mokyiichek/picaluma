@@ -33,14 +33,15 @@ import { directions } from "../sorting";
 
 const sep: MenuEntry = { label: "", sep: true };
 
-/** Sort Folder By / Sort Album By: Name, Date, Size, and which way. `id` < 0 is an
+/** Sort Folder By / Sort Album By: Date, Recent Changes, Name, Size, and which way. `id` < 0 is an
  *  album (which can also keep the order pictures were added); the order is kept per folder. */
 function sortEntry(id: number, current: string, reverse: boolean): MenuEntry {
   const album = id < 0;
   const opts: [string, string][] = [
     ...(album ? ([["Order Added", ""]] as [string, string][]) : []),
-    ["Name", "name"],
     ["Date", album ? "date" : ""],
+    ["Recent Changes", "modified"],
+    ["Name", "name"],
     ["Size", "size"],
   ];
   const apply = (sort: string, rev: boolean) => api.setSort(id, sort, rev).then(() => useStore.getState().loadSnapshot());

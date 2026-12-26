@@ -1,18 +1,23 @@
 //! The iPhone's photo library (PhotoKit). Read only.
 
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::ptr::NonNull;
+use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use base64::Engine;
 use block2::RcBlock;
-use objc2::msg_send;
 use objc2::rc::{autoreleasepool, Retained};
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, Bool};
+use objc2::{msg_send, ClassType};
 use objc2_av_foundation::{AVAsset, AVAudioMix, AVURLAsset};
 use objc2_core_foundation::CGSize;
-use objc2_foundation::{NSArray, NSData, NSDate, NSDictionary, NSSortDescriptor, NSString};
+use objc2_foundation::{NSArray, NSData, NSDate, NSDictionary, NSKeyedArchiver, NSKeyedUnarchiver, NSSortDescriptor, NSString};
 use objc2_photos::{
   PHAccessLevel, PHAsset, PHAssetMediaType, PHAssetResource, PHAuthorizationStatus, PHFetchOptions, PHImageContentMode, PHImageManager, PHImageRequestOptions,
-  PHImageRequestOptionsDeliveryMode, PHImageRequestOptionsResizeMode, PHPhotoLibrary, PHVideoRequestOptions,
+  PHImageRequestOptionsDeliveryMode, PHImageRequestOptionsResizeMode, PHObjectType, PHPersistentChange, PHPersistentChangeToken, PHPhotoLibrary, PHVideoRequestOptions,
 };
 use objc2_ui_kit::UIImage;
 
@@ -107,51 +112,57 @@ pub fn list(limit: usize) -> Vec<Item> {
   })
 }
 
-/// The pictures added or changed since `since` (see `newest_change`); None when there are more
-/// than `most`.
-pub fn changed_since(since: i64, most: usize) -> Option<Vec<Item>> {
+/// Where the photo library's own change history stands now; `changes_since` reads on from here.
+pub fn history_mark() -> Option<String> {
   autoreleasepool(|_| unsafe {
-    let found = PHAsset::fetchAssetsWithOptions(Some(&sorted_by("modificationDate", most + 1)));
-    let mut out = Vec::new();
-    for i in 0..found.count() {
-      let a = found.objectAtIndex(i);
-      // The same second is read again: more may have changed in it.
-      if changed_at(&a) < since {
-        return Some(out);
+    let token = PHPhotoLibrary::sharedPhotoLibrary().currentChangeToken();
+    let data = NSKeyedArchiver::archivedDataWithRootObject_requiringSecureCoding_error(&token, true).ok()?;
+    Some(base64::engine::general_purpose::STANDARD.encode(data.to_vec()))
+  })
+}
+
+/// What was added or changed since a mark, and the paths that are gone. None when the library has
+/// to be read whole: the history doesn't go back that far, or more than `most` pictures changed.
+pub fn changes_since(mark: &str, most: usize) -> Option<(Vec<Item>, Vec<String>)> {
+  let data = base64::engine::general_purpose::STANDARD.decode(mark).ok()?;
+  autoreleasepool(|_| unsafe {
+    let object = NSKeyedUnarchiver::unarchivedObjectOfClass_fromData_error(PHPersistentChangeToken::class(), &NSData::from_vec(data)).ok()?;
+    let token = object.downcast::<PHPersistentChangeToken>().ok()?;
+    let history = PHPhotoLibrary::sharedPhotoLibrary().fetchPersistentChangesSinceToken_error(&token).ok()?;
+    // None once a change can't be read.
+    let ids = Rc::new(RefCell::new(Some(HashSet::<String>::new())));
+    let found = ids.clone();
+    let each = RcBlock::new(move |change: NonNull<PHPersistentChange>, _stop: NonNull<Bool>| {
+      let mut ids = found.borrow_mut();
+      match change.as_ref().changeDetailsForObjectType_error(PHObjectType::Asset) {
+        Ok(d) => {
+          if let Some(ids) = ids.as_mut() {
+            for set in [d.insertedLocalIdentifiers(), d.updatedLocalIdentifiers(), d.deletedLocalIdentifiers()] {
+              ids.extend(set.iter().map(|id| id.to_string()));
+            }
+          }
+        }
+        Err(_) => *ids = None,
       }
-      out.extend(item(&a));
+    });
+    history.enumerateChangesWithBlock(&each);
+    let mut ids = ids.borrow_mut().take()?;
+    if ids.len() > most {
+      return None;
     }
-    (found.count() <= most).then_some(out)
-  })
-}
-
-/// When anything in the photo library last changed.
-pub fn newest_change() -> i64 {
-  autoreleasepool(|_| unsafe {
-    let found = PHAsset::fetchAssetsWithOptions(Some(&sorted_by("modificationDate", 1)));
-    if found.count() == 0 { 0 } else { changed_at(&found.objectAtIndex(0)) }
-  })
-}
-
-/// How many pictures and movies there are.
-pub fn count() -> usize {
-  autoreleasepool(|_| unsafe {
-    [PHAssetMediaType::Image, PHAssetMediaType::Video].into_iter().map(|t| PHAsset::fetchAssetsWithMediaType_options(t, None).count()).sum()
-  })
-}
-
-/// The path of every picture: much quicker than listing them.
-pub fn paths() -> std::collections::HashSet<String> {
-  autoreleasepool(|_| unsafe {
-    let found = PHAsset::fetchAssetsWithOptions(None);
-    (0..found.count())
-      .filter_map(|i| {
-        autoreleasepool(|_| {
-          let a = found.objectAtIndex(i);
-          Some(path_of(&a.localIdentifier().to_string(), is_video(&a)?))
-        })
-      })
-      .collect()
+    let mut items = Vec::new();
+    if !ids.is_empty() {
+      let wanted: Vec<_> = ids.iter().map(|id| NSString::from_str(id)).collect();
+      let there = PHAsset::fetchAssetsWithLocalIdentifiers_options(&NSArray::from_retained_slice(&wanted), None);
+      for i in 0..there.count() {
+        let a = there.objectAtIndex(i);
+        ids.remove(&a.localIdentifier().to_string());
+        items.extend(item(&a));
+      }
+    }
+    // Asked for but not there any more: deleted or hidden.
+    let gone = ids.iter().flat_map(|id| [path_of(id, false), path_of(id, true)]).collect();
+    Some((items, gone))
   })
 }
 

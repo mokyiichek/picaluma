@@ -8,8 +8,8 @@ import { directions } from "../sorting";
 const SORTS: [FolderSort, string][] = [
   ["created", "Sort by Date"],
   ["updated", "Sort by Recent Changes"],
-  ["size", "Sort by Size"],
   ["name", "Sort by Name"],
+  ["size", "Sort by Size"],
 ];
 const PEOPLE_SORTS: ["name" | "amount" | "top", string][] = [
   ["name", "Sort People by Name"],

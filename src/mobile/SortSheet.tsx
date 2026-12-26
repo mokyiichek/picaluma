@@ -30,6 +30,7 @@ export default function SortSheet({ onClose }: { onClose: () => void }) {
   const pictures: Choice[] = [
     ...(album ? ([["Order Added", by === "", () => apply("", false)]] as Choice[]) : []),
     ["Date", by === (album ? "date" : ""), () => apply(album ? "date" : "", false)],
+    ["Recent Changes", by === "modified", () => apply("modified", false)],
     ["Name", by === "name", () => apply("name", false)],
     ["Size", by === "size", () => apply("size", false), !album && !folder?.bytes],
   ];
