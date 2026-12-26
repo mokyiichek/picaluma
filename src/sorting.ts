@@ -6,10 +6,10 @@ export function directions(sort: string): [standard: string, reversed: string] {
     case "name":
       return ["A to Z", "Z to A"];
     case "size":
-      return ["Biggest first", "Smallest first"];
+      return ["Biggest First", "Smallest First"];
     case "added":
-      return ["First added first", "Last added first"];
+      return ["First Added First", "Last Added First"];
     default: // "created", "updated", "modified", "date", ""
-      return ["Newest first", "Oldest first"];
+      return ["Newest First", "Oldest First"];
   }
 }

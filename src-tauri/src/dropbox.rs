@@ -480,7 +480,9 @@ mod tests {
     (200, json!({ "access_token": "a", "expires_in": 14400, "refresh_token": "long" }).to_string())
   }
 
+  // Signing in happens on phones only; Windows has no /dev/urandom.
   #[test]
+  #[cfg(unix)]
   fn signing_in_checks_the_answer_is_ours() {
     let base = server(|p, body| {
       assert_eq!(p, "/oauth2/token");

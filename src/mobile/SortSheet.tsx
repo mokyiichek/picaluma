@@ -17,7 +17,7 @@ export default function SortSheet({ onClose }: { onClose: () => void }) {
 
   const folders: Choice[] = [
     ["Date", sort === "created", () => setSort("created", false)],
-    ["Recent changes", sort === "updated", () => setSort("updated", false)],
+    ["Recent Changes", sort === "updated", () => setSort("updated", false)],
     ["Name", sort === "name", () => setSort("name", false)],
     ["Size", sort === "size", () => setSort("size", false), !sizes],
   ];
@@ -28,7 +28,7 @@ export default function SortSheet({ onClose }: { onClose: () => void }) {
   const apply = (sort: string, rev: boolean) =>
     here && api.setSort(album ? -album.id : here.id, sort, rev).then(() => useStore.getState().loadSnapshot());
   const pictures: Choice[] = [
-    ...(album ? ([["Order added", by === "", () => apply("", false)]] as Choice[]) : []),
+    ...(album ? ([["Order Added", by === "", () => apply("", false)]] as Choice[]) : []),
     ["Date", by === (album ? "date" : ""), () => apply(album ? "date" : "", false)],
     ["Name", by === "name", () => apply("name", false)],
     ["Size", by === "size", () => apply("size", false), !album && !folder?.bytes],
@@ -47,14 +47,14 @@ export default function SortSheet({ onClose }: { onClose: () => void }) {
       <div className="m-sheet" onClick={(e) => e.stopPropagation()}>
         {!album && (
           <>
-            <h3>Sort folders by</h3>
+            <h3>Sort Folders By</h3>
             <div>{folders.map(row)}</div>
             <div className="m-ways">{ways(sort, reverse, (r) => setSort(sort, r)).map(row)}</div>
           </>
         )}
         {here && (
           <>
-            <h3>Sort pictures in {here.name} by</h3>
+            <h3>Sort Pictures in {here.name} By</h3>
             <div>{pictures.map(row)}</div>
             <div className="m-ways">{ways(album && by === "" ? "added" : by, back, (r) => apply(by, r)).map(row)}</div>
           </>

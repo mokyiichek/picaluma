@@ -121,6 +121,7 @@ fn read_phone(state: &AppState, tell: &mut Teller) {
   let result = (|| {
     if let Some(items) = seen.and_then(|t| phone::changed_since(t, 2000)) {
       let mut changed = remote::put(&mut state.db.lock().unwrap(), &items, false)?;
+      log::info!("photo library: {changed} new or changed, {:?}", started.elapsed());
       let there = phone::count();
       let mut have = remote::count(&state.db.lock().unwrap(), PHONE)?;
       if have != there {
