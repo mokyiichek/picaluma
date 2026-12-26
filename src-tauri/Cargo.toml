@@ -17,7 +17,6 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
-tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
@@ -29,15 +28,13 @@ jpeg-decoder = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "tiff", "tga"] }
 chrono = "0.4"
 base64 = "0.22"
-trash = "5"
 log = "0.4"
 env_logger = "0.11"
-notify = "8"
 # People: on-device face detection (YuNet) and recognition (SFace) with a pure-Rust ONNX runtime,
 # so it builds for every target (32-bit Windows, universal Mac) with no native libraries.
 tract-onnx = "0.21"
 # Downloading the face models on request (verified by SHA-256).
-ureq = "2"
+ureq = { version = "2", features = ["json"] }
 sha2 = "0.10"
 # HEIC/HEIF decoded by Picaluma itself (pure Rust, no C libraries): iPhone photos open without
 # the Windows HEIF extension. The system decoder stays as the fallback.
@@ -56,6 +53,28 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_Shell", 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
+
+# Desktop only: phones have no Trash folder, watched disks or second copies of the app.
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+tauri-plugin-single-instance = "2"
+trash = "5"
+notify = "8"
+
+# Phones: the return trip from signing in to an online drive.
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+tauri-plugin-deep-link = "2"
+
+# iPhone photo library (PhotoKit) and the Keychain for the online drive's sign-in.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-photos = "0.3"
+objc2-ui-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-location = "0.3"
+objc2-av-foundation = "0.3"
+block2 = "0.6"
+security-framework = "3"
 
 [profile.release]
 codegen-units = 1

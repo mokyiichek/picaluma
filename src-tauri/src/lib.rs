@@ -1,3 +1,6 @@
+// Some desktop parts (folder watching, Trash) have no use on phones.
+#![cfg_attr(mobile, allow(dead_code))]
+
 mod audio;
 mod commands;
 mod db;
@@ -18,8 +21,25 @@ mod sysimg;
 mod thumbs;
 mod tools;
 mod updater;
+#[cfg(desktop)]
+mod watch;
+#[cfg(mobile)]
+#[path = "watch_mobile.rs"]
 mod watch;
 mod xmp;
+#[cfg(any(mobile, test))]
+#[cfg_attr(test, allow(dead_code))]
+mod dropbox;
+#[cfg(any(mobile, test))]
+mod remote;
+#[cfg(mobile)]
+mod sources;
+#[cfg(target_os = "ios")]
+#[path = "phone_ios.rs"]
+mod phone;
+#[cfg(all(mobile, not(target_os = "ios")))]
+#[path = "phone_other.rs"]
+mod phone;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -66,7 +86,9 @@ fn init_logging(data_dir: &std::path::Path) {
 pub fn run() {
   // Strictly one Picaluma at a time, whatever library it opens: starting it again brings the open
   // window to the front instead.
-  tauri::Builder::default()
+  let builder = tauri::Builder::default();
+  #[cfg(desktop)]
+  let builder = builder
     .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
       if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -74,6 +96,14 @@ pub fn run() {
         let _ = window.set_focus();
       }
     }))
+    .on_window_event(|window, event| {
+      if let tauri::WindowEvent::Focused(focused) = event {
+        watch::window_focused(window.app_handle(), *focused);
+      }
+    });
+  #[cfg(mobile)]
+  let builder = builder.plugin(tauri_plugin_deep_link::init());
+  builder
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_opener::init())
     .setup(|app| {
@@ -87,14 +117,18 @@ pub fn run() {
       // File Types must be known before the first scan, or it would drop those files.
       formats::configure(&settings::load(&data_dir).file_types);
       scanner::set_min_bytes(settings::load(&data_dir).min_file_kb);
+      #[cfg(desktop)]
       let thumb_dir = data_dir.join("thumbs");
+      // Phones: with the caches, so thumbnails aren't copied into the phone's backups.
+      #[cfg(mobile)]
+      let thumb_dir = app.path().app_cache_dir()?.join("thumbs");
       std::fs::create_dir_all(&thumb_dir)?;
       let new_library = !data_dir.join("library.db").exists();
       let conn = db::open(&data_dir.join("library.db"))?;
       log::info!("library at {}", data_dir.display());
       // A new library starts with the system Pictures folder only; more are added in Folder
       // Manager. Whole drives are never watched unless the user picks them.
-      if new_library {
+      if new_library && cfg!(desktop) {
         if let Some(pictures) = app.path().picture_dir().ok().filter(|p| p.is_dir()) {
           let path = pictures.to_string_lossy().to_string();
           if conn.execute("INSERT OR IGNORE INTO roots(path, excluded) VALUES (?1, 0)", [&path]).is_ok() {
@@ -113,38 +147,27 @@ pub fn run() {
         warming: Arc::new(AtomicBool::new(false)),
         data_dir: data_dir.clone(),
       });
-      app.manage(watch::Watch::default());
-      watch::start(app.handle());
-      scanner::spawn_rescan(app.handle().clone());
-      // The window is created here rather than in tauri.conf.json so the graphics setting can be
-      // applied before the browser engine starts.
-      let prefs = settings::load(&data_dir);
-      log::info!("hardware acceleration: {}", if prefs.hardware_acceleration { "on" } else { "off (drawing on the CPU)" });
-      #[cfg(target_os = "linux")]
-      if !prefs.hardware_acceleration {
-        std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
-      }
-      #[allow(unused_mut)]
-      let mut window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
-        .title("Picaluma")
-        .inner_size(1440.0, 900.0)
-        .min_inner_size(960.0, 600.0)
-        .maximized(true);
-      #[cfg(windows)]
+      #[cfg(desktop)]
       {
-        window = window.additional_browser_args(&settings::browser_args(&prefs));
+        app.manage(watch::Watch::default());
+        watch::start(app.handle());
+        scanner::spawn_rescan(app.handle().clone());
       }
-      let win = window.build()?;
-      #[cfg(windows)]
-      set_taskbar_icon(&win);
-      // `maximized` alone is unreliable on multi-monitor Windows setups.
-      let _ = win.maximize();
+      #[cfg(mobile)]
+      {
+        use tauri_plugin_deep_link::DeepLinkExt;
+        let handle = app.handle().clone();
+        app.deep_link().on_open_url(move |event| {
+          for url in event.urls() {
+            sources::signed_in_from(&handle, url.as_str());
+          }
+        });
+        sources::start(app.handle());
+        tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into())).build()?;
+      }
+      #[cfg(desktop)]
+      open_window(app, &data_dir)?;
       Ok(())
-    })
-    .on_window_event(|window, event| {
-      if let tauri::WindowEvent::Focused(focused) = event {
-        watch::window_focused(window.app_handle(), *focused);
-      }
     })
     // Thumbnails and full photos are served over custom schemes so the webview can
     // stream thousands of images without base64 round-trips through IPC.
@@ -270,9 +293,59 @@ pub fn run() {
       fileops::rename_folder,
       fileops::move_folder,
       fileops::delete_folder,
+      #[cfg(mobile)]
+      sources::phone_access,
+      #[cfg(mobile)]
+      sources::phone_ask,
+      #[cfg(mobile)]
+      sources::sources_refresh,
+      #[cfg(mobile)]
+      sources::media_url,
+      #[cfg(mobile)]
+      sources::original_name,
+      #[cfg(mobile)]
+      sources::drive_status,
+      #[cfg(mobile)]
+      sources::drive_sign_in,
+      #[cfg(mobile)]
+      sources::drive_sign_out,
+      #[cfg(mobile)]
+      sources::drive_dirs,
+      #[cfg(mobile)]
+      sources::drive_add,
+      #[cfg(mobile)]
+      sources::drive_remove,
     ])
     .run(tauri::generate_context!())
     .expect("error while running Picaluma");
+}
+
+/// The desktop window. Created here rather than in tauri.conf.json so the graphics setting can be
+/// applied before the browser engine starts.
+#[cfg(desktop)]
+fn open_window(app: &tauri::App, data_dir: &std::path::Path) -> tauri::Result<()> {
+  let prefs = settings::load(data_dir);
+  log::info!("hardware acceleration: {}", if prefs.hardware_acceleration { "on" } else { "off (drawing on the CPU)" });
+  #[cfg(target_os = "linux")]
+  if !prefs.hardware_acceleration {
+    std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+  }
+  #[allow(unused_mut)]
+  let mut window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+    .title("Picaluma")
+    .inner_size(1440.0, 900.0)
+    .min_inner_size(960.0, 600.0)
+    .maximized(true);
+  #[cfg(windows)]
+  {
+    window = window.additional_browser_args(&settings::browser_args(&prefs));
+  }
+  let win = window.build()?;
+  #[cfg(windows)]
+  set_taskbar_icon(&win);
+  // `maximized` alone is unreliable on multi-monitor Windows setups.
+  let _ = win.maximize();
+  Ok(())
 }
 
 /// A window built in code gets only the small (title bar) icon, so the taskbar and Alt+Tab

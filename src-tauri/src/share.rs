@@ -141,7 +141,13 @@ pub async fn email_files(paths: Vec<String>, subject: String) -> CmdResult<()> {
 /// WKWebView on macOS ignores it, so the UI calls this there.
 #[tauri::command]
 pub fn print_window(window: tauri::WebviewWindow) -> CmdResult<()> {
-  window.print().map_err(err)
+  #[cfg(desktop)]
+  return window.print().map_err(err);
+  #[cfg(mobile)]
+  {
+    let _ = window;
+    Err("printing isn't available on phones yet".into())
+  }
 }
 
 fn sanitize(name: &str) -> String {

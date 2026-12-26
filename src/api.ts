@@ -212,9 +212,9 @@ export interface PicasaScanlist {
   exclude: string[];
 }
 
-// Custom URI schemes: Windows WebView2 exposes them as http://<scheme>.localhost/.
-const isWindows = navigator.userAgent.includes("Windows");
-const schemeBase = (scheme: string) => (isWindows ? `http://${scheme}.localhost/` : `${scheme}://localhost/`);
+// Custom URI schemes: Windows WebView2 and Android expose them as http://<scheme>.localhost/.
+const viaHttp = /Windows|Android/.test(navigator.userAgent);
+const schemeBase = (scheme: string) => (viaHttp ? `http://${scheme}.localhost/` : `${scheme}://localhost/`);
 const THUMB = schemeBase("thumb");
 const PHOTO = schemeBase("photo");
 const FACE = schemeBase("face");

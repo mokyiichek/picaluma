@@ -22,12 +22,15 @@ picaluma/
 │   ├── src/scanner.rs         # Watched-folder walker, EXIF extraction (rayon)
 │   ├── src/thumbs.rs          # thumb:// and photo:// schemes, DCT-scaled JPEG thumbs
 │   ├── src/commands.rs        # #[tauri::command] API used by the UI
+│   ├── src/sources.rs         # Phones: phone photos + Dropbox (remote.rs, phone_ios.rs, dropbox.rs)
+│   ├── gen/apple/             # Xcode project (project.yml → xcodegen)
 │   ├── capabilities/          # Tauri permissions
 │   └── tauri.conf.json
 ├── src/                       # React UI
 │   ├── store.ts               # Zustand store + memoised selectors
 │   ├── api.ts                 # Typed wrappers for Tauri commands, scheme URLs
 │   ├── effects.ts             # Non-destructive edit stack → CSS filters / canvas
+│   ├── mobile/                # Phone and tablet layout, same store (docs/MOBILE_PLAN.md)
 │   └── components/            # MenuBar, LibraryGrid, LeftPanel, EditView, …
 ├── docs/PICASA_SPEC.md        # Screen-by-screen reference captured from Picasa 3
 └── .github/workflows/         # Windows release build
@@ -40,6 +43,7 @@ picaluma/
 - `npx tauri build` — release installer (NSIS + MSI) in `src-tauri/target/release/bundle`
 - `npx tsc --noEmit` — type-check UI
 - `scripts/release.sh bump|tag|publish <version>` — release from a Mac (uses `gh`); CI builds every platform from the tag
+- `APPLE_TEAM=… scripts/ios-device.sh <device>` — build and install on an iPhone; `scripts/ios-simulator.sh [device]` for the simulator
 - `cargo clippy --manifest-path src-tauri/Cargo.toml` — lint Rust
 
 ## Performance Rules (the point of the project)

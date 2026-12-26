@@ -79,6 +79,22 @@ pub fn handle_thumb(app: AppHandle, req: Request<Vec<u8>>, responder: UriSchemeR
   if let Ok(bytes) = std::fs::read(&cache) {
     return responder.respond(image_response(bytes, "image/jpeg"));
   }
+  #[cfg(mobile)]
+  if photo.path.starts_with(crate::remote::DROPBOX) {
+    let path = photo.path.clone();
+    return crate::sources::drive_thumb(&app, &path, photo.mtime, move |r| {
+      responder.respond(match r {
+        Ok(bytes) => {
+          store(&cache, &bytes);
+          image_response(bytes, "image/jpeg")
+        }
+        Err(e) => {
+          log::warn!("thumb {}: {e}", photo.path);
+          not_found()
+        }
+      })
+    });
+  }
   state.thumbs.push(move || {
     let response = match ensure_thumb(&cache, &photo) {
       Ok(bytes) => image_response(bytes, "image/jpeg"),
@@ -142,6 +158,10 @@ pub(crate) fn cache_size(dir: &Path) -> (u64, u64) {
 /// A thumbnail for any supported file: pictures decoded here, RAW from its embedded preview,
 /// HEIC/AVIF/PSD and video frames from the operating system.
 fn make_thumb(path: &str, orientation_hint: i64) -> Result<Vec<u8>, String> {
+  #[cfg(mobile)]
+  if path.starts_with(crate::remote::PHONE) {
+    return crate::phone::picture(path, THUMB_EDGE, 0.8);
+  }
   match formats::kind(path) {
     Kind::Video if formats::is_sound_only(path) => encode_thumb(image::DynamicImage::ImageRgb8(crate::audio::icon(path)), 1),
     Kind::Video => encode_thumb(sysimg::video_frame(path, THUMB_EDGE * 2)?, 1),
@@ -193,6 +213,17 @@ pub(crate) fn exif_orientation(src: &[u8]) -> Option<i64> {
   ex.get_field(exif::Tag::Orientation, exif::In::PRIMARY)?.value.get_uint(0).map(|v| v as i64)
 }
 
+/// The pictures that get their thumbnails in advance: all on a computer, the newest on a phone,
+/// where the photo library gives thumbnails quickly and there is no room for all of them.
+#[cfg(desktop)]
+const WARM: &str = "SELECT p.id, p.path, p.mtime, p.orientation FROM photos p JOIN folders f ON f.id = p.folder_id
+  WHERE p.cloud = 0
+  ORDER BY f.updated DESC, p.folder_id, COALESCE(p.taken, p.mtime), p.name";
+#[cfg(mobile)]
+const WARM: &str = "SELECT id, path, mtime, orientation FROM photos
+  WHERE cloud = 0 AND folder_id IN (SELECT id FROM folders WHERE photo_count > 0 ORDER BY date_max DESC LIMIT 4)
+  ORDER BY taken DESC LIMIT 1500";
+
 /// Background warmer: after a scan, pre-build every missing thumbnail (newest folders first)
 /// on two low-priority threads, backing off whenever the UI is waiting on the queue. Online-only
 /// cloud files are left alone; their thumbnails are made when they scroll into view.
@@ -206,15 +237,14 @@ pub fn spawn_warmer(app: AppHandle) {
   let queue = state.thumbs.clone();
   let flag = state.warming.clone();
   std::thread::spawn(move || {
+    #[cfg(desktop)]
     prune_cache(&db, &dir);
+    #[cfg(mobile)]
+    crate::sources::tidy(&dir);
     let photos: Vec<(i64, PhotoRef)> = {
       let conn = db.lock().unwrap();
       let mut stmt = conn
-        .prepare(
-          "SELECT p.id, p.path, p.mtime, p.orientation FROM photos p JOIN folders f ON f.id = p.folder_id
-           WHERE p.cloud = 0
-           ORDER BY f.updated DESC, p.folder_id, COALESCE(p.taken, p.mtime), p.name",
-        )
+        .prepare(WARM)
         .unwrap();
       let rows = stmt
         .query_map([], |r| Ok((r.get(0)?, PhotoRef { path: r.get(1)?, mtime: r.get(2)?, orientation: r.get(3)? })))
@@ -316,6 +346,10 @@ pub fn handle_photo(app: &AppHandle, req: &Request<Vec<u8>>) -> Response<Vec<u8>
   }
   let Some(id) = parse_id(req) else { return not_found() };
   let Some(photo) = lookup(app, id) else { return not_found() };
+  #[cfg(mobile)]
+  if crate::remote::is_remote(&photo.path) {
+    return remote_response(app, &photo, req);
+  }
   if formats::is_video(&photo.path) || formats::is_audio(&photo.path) {
     return video_response(&photo.path, req);
   }
@@ -339,6 +373,37 @@ pub fn handle_photo(app: &AppHandle, req: &Request<Vec<u8>>) -> Response<Vec<u8>
     Ok(bytes) => image_response(bytes, mime_for(&photo.path)),
     Err(_) => not_found(),
   }
+}
+
+/// A picture or movie of the phone or an online drive. `?zoom=1`: with all its detail.
+#[cfg(mobile)]
+fn remote_response(app: &AppHandle, photo: &PhotoRef, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+  let result = if formats::is_video(&photo.path) {
+    crate::phone::movie_file(&photo.path).map(|file| video_response(&file, req))
+  } else {
+    let zoom = req.uri().query().is_some_and(|q| q.split('&').any(|kv| kv == "zoom=1"));
+    let dir = app.state::<AppState>().thumb_dir.clone();
+    crate::sources::picture(&dir, &photo.path, photo.mtime, zoom).map(|b| image_response(b, "image/jpeg"))
+  };
+  result.unwrap_or_else(|e| {
+    log::warn!("display {}: {e}", photo.path);
+    not_found()
+  })
+}
+
+/// Thumbnail of a downloaded file (its orientation is read from the file).
+#[cfg(mobile)]
+pub(crate) fn thumb_of_file(path: &str) -> Result<Vec<u8>, String> {
+  make_thumb(path, 1)
+}
+
+/// A downloaded file as the web view can show it.
+#[cfg(mobile)]
+pub(crate) fn picture_of_file(dir: &Path, path: &str, mtime: i64) -> Result<Vec<u8>, String> {
+  if needs_display_conversion(path) {
+    return display_jpeg(dir, path, mtime);
+  }
+  std::fs::read(path).map_err(|e| e.to_string())
 }
 
 /// `thumb://localhost/file?p=<path>`: a file on a card being imported (only files the import
@@ -413,7 +478,7 @@ fn lookup(app: &AppHandle, id: i64) -> Option<PhotoRef> {
 
 /// Cache files are keyed by the photo's path (not its database id), so a rebuilt library can
 /// never pick up another photo's thumbnail.
-fn cache_path(dir: &Path, path: &str, mtime: i64) -> PathBuf {
+pub(crate) fn cache_path(dir: &Path, path: &str, mtime: i64) -> PathBuf {
   let h = fnv1a(path.to_lowercase().as_bytes());
   dir.join(format!("{:02x}", h & 0xff)).join(format!("{h:016x}_{mtime}.jpg"))
 }

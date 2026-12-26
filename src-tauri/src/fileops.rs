@@ -474,6 +474,7 @@ pub fn delete_folder(state: State<'_, AppState>, id: i64) -> CmdResult<()> {
 
 /// Recycle Bin on Windows; Trash on macOS via NSFileManager, which needs no Finder automation
 /// permission (the trash crate's default asks Finder and triggers a permission prompt).
+#[cfg(desktop)]
 fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
   #[cfg(target_os = "macos")]
   {
@@ -490,6 +491,7 @@ fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
 
 /// Sends files to the Recycle Bin / Trash. Per file: whether it went, and (macOS) where it landed
 /// in the Trash, which Edit › Undo needs to put it back.
+#[cfg(desktop)]
 fn trash_files(paths: &[&Path]) -> Vec<Result<Option<PathBuf>, String>> {
   #[cfg(target_os = "macos")]
   {
@@ -521,6 +523,7 @@ fn trash_on_mac(path: &Path) -> Result<Option<PathBuf>, String> {
 }
 
 /// Puts files back from the Recycle Bin / Trash. Returns the paths that are back.
+#[cfg(desktop)]
 fn restore_from_trash(items: &[(String, Option<String>)], failed: &mut Vec<String>) -> Vec<String> {
   let mut back = Vec::new();
   let todo: Vec<&(String, Option<String>)> = items
@@ -569,6 +572,20 @@ fn restore_from_trash(items: &[(String, Option<String>)], failed: &mut Vec<Strin
     }
   }
   back
+}
+
+/// Phones have no Trash folder; pictures there are never deleted through these.
+#[cfg(mobile)]
+fn move_to_trash(_path: &Path) -> Result<(), String> {
+  Err("not available on this phone".into())
+}
+#[cfg(mobile)]
+fn trash_files(paths: &[&Path]) -> Vec<Result<Option<PathBuf>, String>> {
+  paths.iter().map(|_| Err("not available on this phone".into())).collect()
+}
+#[cfg(mobile)]
+fn restore_from_trash(_items: &[(String, Option<String>)], _failed: &mut Vec<String>) -> Vec<String> {
+  Vec::new()
 }
 
 fn photo_paths(state: &State<'_, AppState>, ids: &[i64]) -> CmdResult<Vec<(i64, String)>> {

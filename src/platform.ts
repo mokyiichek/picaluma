@@ -2,6 +2,9 @@
 
 export const isMac = navigator.userAgent.includes("Mac");
 
+/** iPhone, iPad or Android: the phone layout (src/mobile). An iPad calls itself a Mac, but has a touch screen. */
+export const isPhone = /iPhone|iPad|Android/.test(navigator.userAgent) || (isMac && navigator.maxTouchPoints > 1);
+
 /** The "command" modifier: ⌘ on macOS, Ctrl elsewhere. */
 export const mod = (e: { ctrlKey: boolean; metaKey: boolean }) => (isMac ? e.metaKey : e.ctrlKey);
 

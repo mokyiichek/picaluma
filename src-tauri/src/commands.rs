@@ -423,6 +423,9 @@ pub fn remove_root(app: AppHandle, state: State<'_, AppState>, path: String) -> 
 
 #[tauri::command(async)]
 pub fn rescan(app: AppHandle) {
+  #[cfg(mobile)]
+  crate::sources::refresh(app);
+  #[cfg(desktop)]
   scanner::spawn_rescan(app);
 }
 
