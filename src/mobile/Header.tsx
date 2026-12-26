@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useStore } from "../store";
-import { ClearIcon, ListFlatIcon, MovieIcon, PinIcon, SearchIcon, StarIcon, WrenchIcon } from "../components/Icons";
+import SortSheet from "./SortSheet";
+import { ClearIcon, ListFlatIcon, MovieIcon, PinIcon, SearchIcon, SortIcon, StarIcon, WrenchIcon } from "../components/Icons";
 
 /** Panel button, search and filters: the desktop toolbar, made for a thumb. */
 export default function Header({ onMenu }: { onMenu: () => void }) {
@@ -12,6 +13,7 @@ export default function Header({ onMenu }: { onMenu: () => void }) {
   const movies = useStore((s) => s.videoOnly);
   const geo = useStore((s) => s.geoOnly);
   const [filters, setFilters] = useState(false);
+  const [sorting, setSorting] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const on = starred || movies || geo;
 
@@ -40,6 +42,9 @@ export default function Header({ onMenu }: { onMenu: () => void }) {
             </button>
           )}
         </label>
+        <button className={`m-icon${sorting ? " on" : ""}`} onClick={() => setSorting(true)} aria-label="Sort">
+          <SortIcon size={22} />
+        </button>
         <button className={`m-icon${filters || on ? " on" : ""}`} onClick={() => setFilters(!filters)} aria-label="Filters">
           <WrenchIcon size={22} />
         </button>
@@ -63,6 +68,7 @@ export default function Header({ onMenu }: { onMenu: () => void }) {
           {search.ids.size.toLocaleString()} pictures ({search.seconds.toFixed(3)} seconds)
         </div>
       )}
+      {sorting && <SortSheet onClose={() => setSorting(false)} />}
     </header>
   );
 }

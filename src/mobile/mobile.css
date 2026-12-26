@@ -736,3 +736,55 @@ body,
 .m-app .modal input {
   font-size: 16px;
 }
+
+/* ---------- Sort sheet ---------- */
+.m-sheetwrap {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.35);
+}
+.m-sheet {
+  width: 100%;
+  max-width: 520px;
+  padding: 6px 16px calc(14px + env(safe-area-inset-bottom));
+  background: var(--panel);
+  border-radius: 14px 14px 0 0;
+  animation: m-rise 200ms var(--ease-out);
+}
+.m-sheet h3 {
+  margin: 14px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.m-sheet > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.m-app .m-sheet div button {
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid #bbb;
+  border-radius: 8px;
+  background: linear-gradient(#fff, #ececec);
+}
+.m-app .m-sheet div button.on {
+  background: var(--tree-sel);
+  border-color: var(--tree-sel);
+  color: #fff;
+}
+.m-app .m-sheet div button:disabled {
+  color: #aaa;
+}
+.m-app .m-sheet > .m-button {
+  display: block;
+  width: 100%;
+  margin-top: 18px;
+}

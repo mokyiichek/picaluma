@@ -107,6 +107,13 @@ export const ListFlatIcon = (p: P) =>
     p,
   );
 
+export const SortIcon = (p: P) =>
+  svg(
+    p.size ?? 16,
+    <path d="M7 4v15m-3.5-3.5L7 19l3.5-3.5M13 6h8M13 11h6M13 16h4" fill="none" stroke="#3b5f8a" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />,
+    p,
+  );
+
 export const ListTreeIcon = (p: P) =>
   svg(
     p.size ?? 16,

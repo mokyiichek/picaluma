@@ -15,8 +15,11 @@ const COLS_KEY = "picaluma.mobileCols";
 /** Rows kept ready beyond the screen, so a fast flick doesn't outrun the thumbnails. */
 const OVERSCAN = 10;
 
-/** Web pages can't be taller than 33.5 million pixels: half a million pictures need 3 across. */
-const MAX_HEIGHT = 30_000_000;
+/** A page can only be so tall (16 million pixels in some browsers; half a million pictures need
+ *  more), so the page holds this much of the library at a time and moves on when scrolling rests. */
+const STRETCH = 6_000_000;
+/** Closer than this to an end of the stretch, it moves. */
+const NEAR_END = 1_000_000;
 
 /** Thumbnails that have been shown once (with their shape) come back without fading in. */
 const shown = new Map<number, number>();
@@ -43,12 +46,10 @@ export default function MobileGrid() {
     return () => ro.disconnect();
   }, []);
 
-  const total = useStore((s) => s.snapshot?.totalPhotos ?? 0);
-  let cols = Math.max(base, Math.round((width / 390) * base));
-  while ((total / cols) * (width / cols) > MAX_HEIGHT) cols++;
+  const cols = Math.max(base, Math.round((width / 390) * base));
   const cell = width ? Math.floor((width - PAD * 2) / cols) : 0;
 
-  const { rows, starts, rowOf } = useMemo(() => {
+  const { rows, tops, starts, rowOf } = useMemo(() => {
     const rows: Row[] = [];
     const starts = new Map<number, number>();
     const rowOf = new Map<number, number>();
@@ -63,23 +64,85 @@ export default function MobileGrid() {
         }
       }
     }
-    return { rows, starts, rowOf };
+    const tops = new Float64Array(rows.length + 1);
+    rows.forEach((r, i) => (tops[i + 1] = tops[i] + (r.kind === "head" ? HEAD_H : cell)));
+    return { rows, tops, starts, rowOf };
   }, [visible, cols, cell]);
 
+  /** The stretch's first row. */
+  const [from, setFrom] = useState(0);
+  const most = cell ? Math.ceil(STRETCH / cell) : 0;
+  const start = Math.max(0, Math.min(from, rows.length - most));
+  const part = useMemo(() => rows.slice(start, start + most), [rows, start, most]);
+  // The row's place in the whole library, so rows on screen stay when the stretch moves. A new
+  // function also makes the virtualizer lay the rows out again.
+  const getItemKey = useCallback((i: number) => start + i, [part, start, cell]); // eslint-disable-line react-hooks/exhaustive-deps
   const v = useVirtualizer({
-    count: rows.length,
+    count: part.length,
+    getItemKey,
     getScrollElement: () => scroll.current,
-    estimateSize: (i) => (rows[i].kind === "head" ? HEAD_H : cell),
+    estimateSize: (i) => (part[i].kind === "head" ? HEAD_H : cell),
     overscan: OVERSCAN,
   });
 
+  /** Where to be once the page holds the right stretch. */
+  const wanted = useRef<number | null>(null);
+  // Known already while drawing: waiting for the scroll event would leave a blank frame.
+  if (wanted.current != null) v.scrollOffset = wanted.current - tops[start];
+
+  const now = useRef({ rows, tops, start, most });
+  now.current = { rows, tops, start, most };
+  /** Goes to a height in the whole library, moving the stretch when it isn't inside. */
+  const goTo = useCallback((y: number) => {
+    const { rows, tops, start, most } = now.current;
+    const el = scroll.current!;
+    const last = Math.min(rows.length, start + most);
+    const top = Math.max(0, Math.min(y, tops[rows.length] - el.clientHeight));
+    const roomAbove = start === 0 || top - tops[start] > NEAR_END;
+    const roomBelow = last === rows.length || tops[last] - top > NEAR_END;
+    if (roomAbove && roomBelow) {
+      el.scrollTop = top - tops[start];
+      return;
+    }
+    wanted.current = top;
+    setFrom(Math.max(0, Math.min(rowAt(tops, top) - Math.floor(most / 2), rows.length - most)));
+  }, []);
+
   // Another cell size keeps the picture at the top in its place.
   const topPhoto = useRef<number | null>(null);
+  const lastCell = useRef(cell);
   useLayoutEffect(() => {
-    v.measure();
-    const at = topPhoto.current != null ? rowOf.get(topPhoto.current) : undefined;
-    if (at != null) v.scrollToIndex(at, { align: "start" });
-  }, [cell, cols]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (wanted.current != null) {
+      scroll.current!.scrollTop = wanted.current - tops[start];
+      wanted.current = null;
+    } else if (lastCell.current !== cell && topPhoto.current != null) {
+      const at = rowOf.get(topPhoto.current);
+      if (at != null) goTo(tops[at]);
+    }
+    lastCell.current = cell;
+  }, [part]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const el = scroll.current!;
+    let rest: number | undefined;
+    const moved = () => {
+      clearTimeout(rest);
+      rest = window.setTimeout(() => goTo(now.current.tops[now.current.start] + el.scrollTop), 160);
+    };
+    el.addEventListener("scroll", moved, { passive: true });
+    return () => {
+      clearTimeout(rest);
+      el.removeEventListener("scroll", moved);
+    };
+  }, [goTo]);
+
+  // Another folder order starts at its top.
+  const order = useStore((s) => `${s.folderSort} ${s.sortReverse}`);
+  const lastOrder = useRef(order);
+  useLayoutEffect(() => {
+    if (lastOrder.current !== order) goTo(0);
+    lastOrder.current = order;
+  }, [order, goTo]);
 
   // A folder picked in the drawer, or the picture the viewer closed on.
   const done = useRef(0);
@@ -88,14 +151,18 @@ export default function MobileGrid() {
     const at = target.photoId != null ? rowOf.get(target.photoId) : starts.get(target.folderId);
     if (at == null) return;
     done.current = target.nonce;
-    v.scrollToIndex(at, { align: target.photoId != null ? "auto" : "start" });
+    const y = tops[start] + scroll.current!.scrollTop;
+    const inView = tops[at] >= y && tops[at + 1] <= y + scroll.current!.clientHeight;
+    if (target.photoId == null) goTo(tops[at]);
+    else if (!inView) goTo(tops[at] - scroll.current!.clientHeight / 2 + cell / 2);
   }, [target, rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const items = v.getVirtualItems();
   const top = v.scrollOffset ?? 0;
-  const first = rows[items.find((i) => i.end > top + 1)?.index ?? 0];
+  const first = part[items.find((i) => i.end > top + 1)?.index ?? 0];
   const here = first ? (first.kind === "head" ? first.folder.id : first.folder) : null;
-  if (first?.kind === "thumbs") topPhoto.current = first.photos[0];
+  // Not while the cells change size: this drawing still has the old height.
+  if (first?.kind === "thumbs" && lastCell.current === cell) topPhoto.current = first.photos[0];
   // The drawer highlights the folder on screen, once the scrolling rests.
   useEffect(() => {
     if (here == null) return;
@@ -119,7 +186,7 @@ export default function MobileGrid() {
       <div className="m-grid" ref={scroll}>
         <div style={{ height: v.getTotalSize(), position: "relative" }}>
           {items.map((it) => {
-            const r = rows[it.index];
+            const r = part[it.index];
             if (!r) return null;
             return (
               <div key={it.key} className="m-line" style={{ transform: `translateY(${it.start}px)`, height: it.size }}>
@@ -130,7 +197,7 @@ export default function MobileGrid() {
         </div>
         {loaded && !rows.length && cell > 0 && <div className="m-none">No pictures match.</div>}
       </div>
-      <Scrubber target={scroll} total={v.getTotalSize()} label={() => useStore.getState().folderById.get(here ?? -1)?.name ?? ""} />
+      <Scrubber target={scroll} above={tops[start]} total={tops[rows.length]} goTo={goTo} label={() => useStore.getState().folderById.get(here ?? -1)?.name ?? ""} />
     </div>
   );
 }
@@ -198,6 +265,18 @@ const Thumb = memo(function Thumb({ id, size }: { id: number; size: number }) {
   );
 });
 
+/** The row at a height. */
+function rowAt(tops: Float64Array, y: number) {
+  let lo = 0;
+  let hi = tops.length - 2;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (tops[mid] <= y) lo = mid;
+    else hi = mid - 1;
+  }
+  return Math.max(0, lo);
+}
+
 /** Tap opens (or, while selecting, adds); holding starts selecting. */
 function useHold(id: number) {
   const timer = useRef<number>();
@@ -259,7 +338,7 @@ function usePinch(ref: React.RefObject<HTMLDivElement>, cols: number, set: (n: n
 }
 
 /** Drag handle on the right edge: any month of a big library in one movement. */
-function Scrubber({ target, total, label }: { target: React.RefObject<HTMLDivElement>; total: number; label: () => string }) {
+function Scrubber({ target, above, total, goTo, label }: { target: React.RefObject<HTMLDivElement>; above: number; total: number; goTo: (y: number) => void; label: () => string }) {
   const [drag, setDrag] = useState(false);
   const [on, setOn] = useState(false);
   const knob = useRef<HTMLDivElement>(null);
@@ -267,10 +346,10 @@ function Scrubber({ target, total, label }: { target: React.RefObject<HTMLDivEle
   const place = useCallback(() => {
     const el = target.current;
     if (!el || !knob.current) return;
-    const room = el.scrollHeight - el.clientHeight;
-    const y = room > 0 ? (el.scrollTop / room) * (el.clientHeight - 56) : 0;
+    const room = total - el.clientHeight;
+    const y = room > 0 ? ((above + el.scrollTop) / room) * (el.clientHeight - 56) : 0;
     knob.current.style.transform = `translateY(${Math.max(0, Math.min(el.clientHeight - 56, y))}px)`;
-  }, [target]);
+  }, [target, above, total]);
   useEffect(() => {
     const el = target.current!;
     const move = () => {
@@ -282,13 +361,13 @@ function Scrubber({ target, total, label }: { target: React.RefObject<HTMLDivEle
     el.addEventListener("scroll", move, { passive: true });
     return () => el.removeEventListener("scroll", move);
   }, [target, place]);
-  useEffect(place, [total, place]);
+  useEffect(place, [place]);
   const el = target.current;
   if (!el || total < el.clientHeight * 3) return null;
   const go = (e: React.TouchEvent) => {
     const box = el.getBoundingClientRect();
     const f = (e.touches[0].clientY - box.top - 28) / (box.height - 56);
-    el.scrollTop = Math.max(0, Math.min(1, f)) * (el.scrollHeight - el.clientHeight);
+    goTo(Math.max(0, Math.min(1, f)) * (total - el.clientHeight));
   };
   return (
     <div

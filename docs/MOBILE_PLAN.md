@@ -56,4 +56,4 @@ Tested on a phone with 560,000 pictures. What that needs:
   changed since is read; the whole list takes half a minute.
 - The first import grows its batches, because random picture ids make every batch rewrite the index.
 - Thumbnails are made in advance for the newest 1,500 pictures only; the cache stays under 500 MB.
-- The grid never gets taller than a web page can be (about 33 million pixels).
+- The grid holds 6 million pixels of the library at a time and moves on as you scroll: browsers cap a page at 16 to 33 million.
