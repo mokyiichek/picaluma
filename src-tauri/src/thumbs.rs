@@ -218,7 +218,7 @@ pub(crate) fn exif_orientation(src: &[u8]) -> Option<i64> {
 #[cfg(desktop)]
 const WARM: &str = "SELECT p.id, p.path, p.mtime, p.orientation FROM photos p JOIN folders f ON f.id = p.folder_id
   WHERE p.cloud = 0
-  ORDER BY f.updated DESC, p.folder_id, COALESCE(p.taken, p.mtime), p.name";
+  ORDER BY f.updated DESC, p.folder_id, COALESCE(p.taken, p.mtime) DESC, p.name DESC";
 #[cfg(mobile)]
 const WARM: &str = "SELECT id, path, mtime, orientation FROM photos
   WHERE cloud = 0 AND folder_id IN (SELECT id FROM folders WHERE photo_count > 0 ORDER BY date_max DESC LIMIT 4)

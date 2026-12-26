@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.70 — unreleased
+
+- One rule for sorting everywhere: dates newest first, names A to Z, sizes biggest first. Pictures inside a folder used to be oldest first while the folders were newest first. The sort menus now say which way they go ("Newest first", "Oldest first") instead of "Reverse". Folders you had reversed keep the order you see.
+
 ## 0.7.69 — 2026-12-25
 
 - Folder changes show up faster: new, renamed, moved and deleted folders and files now appear within seconds, even while a full scan or a long sync is running.

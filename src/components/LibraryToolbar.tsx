@@ -3,6 +3,7 @@ import { api, TagCount } from "../api";
 import { mod } from "../platform";
 import { DATE_STEPS, DocFilter, FolderSort, useStore } from "../store";
 import { CalendarIcon, ClearIcon, DocIcon, ImportIcon, ListFlatIcon, ListTreeIcon, MovieIcon, PersonIcon, PinIcon, SearchIcon, StarIcon, TagIcon } from "./Icons";
+import { directions } from "../sorting";
 
 const SORTS: [FolderSort, string][] = [
   ["created", "Sort by Date"],
@@ -90,15 +91,17 @@ function SortMenu() {
             <div
               key={id}
               className={`menu-item${sort === id && view === "flat" ? " checked" : ""}${view === "tree" ? " disabled" : ""}`}
-              onMouseDown={() => view === "flat" && (setSort(id, reverse), setOpen(false))}
+              onMouseDown={() => view === "flat" && (setSort(id, false), setOpen(false))}
             >
               {label}
             </div>
           ))}
           <div className="menu-sep" />
-          <div className={`menu-item${reverse ? " checked" : ""}`} onMouseDown={() => (setSort(sort, !reverse), setOpen(false))}>
-            Reverse sort
-          </div>
+          {directions(sort).map((label, i) => (
+            <div key={label} className={`menu-item${reverse === (i === 1) ? " checked" : ""}`} onMouseDown={() => (setSort(sort, i === 1), setOpen(false))}>
+              {label}
+            </div>
+          ))}
           <div className="menu-sep" />
           {PEOPLE_SORTS.map(([id, label]) => (
             <div

@@ -340,6 +340,7 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     }
     conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('temp_files_dropped', '1')", [])?;
   }
+  newest_first(conn)?;
   // Edit › Undo of a delete keeps the deleted rows here until the app quits. Dropped at every
   // start: undo doesn't outlive the session, and the copies always match today's columns.
   conn.execute_batch(
@@ -368,6 +369,19 @@ pub fn compact(conn: &Connection) -> rusqlite::Result<()> {
   conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
   log::info!("library compacted in {:?} (vacuum: {vacuum}, {free} of {pages} pages were free)", started.elapsed());
   Ok(())
+}
+
+/// v0.7.70: pictures sorted by date are newest first, like everything else sorted by date. Before,
+/// they were oldest first and "Reverse order" gave newest first; those folders keep what they show.
+fn newest_first(conn: &Connection) -> rusqlite::Result<()> {
+  if conn.prepare("SELECT 1 FROM meta WHERE key = 'newest_first'")?.exists([])? {
+    return Ok(());
+  }
+  conn.execute_batch(
+    "UPDATE folders SET sort_rev = 0 WHERE sort = '' AND sort_rev = 1;
+     UPDATE albums SET sort_rev = 0 WHERE sort = 'date' AND sort_rev = 1;
+     INSERT INTO meta(key, value) VALUES ('newest_first', '1');",
+  )
 }
 
 /// Rebuild one photo's full-text row. Called after insert/update and caption edits.
@@ -449,5 +463,32 @@ mod compact_tests {
     let hits: i64 = conn.query_row("SELECT COUNT(*) FROM photos_fts WHERE photos_fts MATCH 'img*'", [], |r| r.get(0)).unwrap();
     assert_eq!(hits, 300, "search still finds every photo");
     let _ = std::fs::remove_dir_all(&dir);
+  }
+}
+
+#[cfg(test)]
+mod newest_first_tests {
+  use super::*;
+
+  #[test]
+  fn reversed_dates_keep_their_look_once() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn
+      .execute_batch(
+        "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
+         CREATE TABLE folders(id INTEGER PRIMARY KEY, sort TEXT, sort_rev INTEGER);
+         CREATE TABLE albums(id INTEGER PRIMARY KEY, sort TEXT, sort_rev INTEGER);
+         INSERT INTO folders VALUES (1, '', 1), (2, '', 0), (3, 'name', 1);
+         INSERT INTO albums VALUES (1, 'date', 1), (2, '', 1);",
+      )
+      .unwrap();
+    let revs = |sql: &str| -> Vec<i64> { conn.prepare(sql).unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect() };
+    newest_first(&conn).unwrap();
+    assert_eq!(revs("SELECT sort_rev FROM folders ORDER BY id"), [0, 0, 1]);
+    assert_eq!(revs("SELECT sort_rev FROM albums ORDER BY id"), [0, 1]);
+    // Reversed afterwards means oldest first, and stays.
+    conn.execute("UPDATE folders SET sort_rev = 1 WHERE id = 2", []).unwrap();
+    newest_first(&conn).unwrap();
+    assert_eq!(revs("SELECT sort_rev FROM folders ORDER BY id"), [0, 1, 1]);
   }
 }

@@ -29,10 +29,11 @@ import { recordEdits } from "../undo";
 import { copyPicture } from "../share";
 import { askText, confirmAsk, notify } from "../dialogs";
 import { addHiddenPassword, changeHiddenPassword, hideFolders, removeHiddenPassword, toggleHiddenFolders } from "../hiddenFolders";
+import { directions } from "../sorting";
 
 const sep: MenuEntry = { label: "", sep: true };
 
-/** Sort Folder By / Sort Album By, as in Picasa: Name, Date, Size, Reverse order. `id` < 0 is an
+/** Sort Folder By / Sort Album By: Name, Date, Size, and which way. `id` < 0 is an
  *  album (which can also keep the order pictures were added); the order is kept per folder. */
 function sortEntry(id: number, current: string, reverse: boolean): MenuEntry {
   const album = id < 0;
@@ -46,8 +47,9 @@ function sortEntry(id: number, current: string, reverse: boolean): MenuEntry {
   return {
     label: album ? "Sort Album By" : "Sort Folder By",
     submenu: [
-      ...opts.map(([label, sort]) => ({ label, checked: current === sort, action: () => apply(sort, reverse) })),
-      { label: "Reverse order", checked: reverse, action: () => apply(current === "modified" && !album ? "" : current, !reverse) },
+      ...opts.map(([label, sort]) => ({ label, checked: current === sort, action: () => apply(sort, false) })),
+      sep,
+      ...directions(album && current === "" ? "added" : current).map((label, i) => ({ label, checked: reverse === (i === 1), action: () => apply(current, i === 1) })),
     ],
   };
 }

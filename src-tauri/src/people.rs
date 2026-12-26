@@ -777,7 +777,7 @@ pub fn snapshot(conn: &Connection) -> rusqlite::Result<(Vec<PersonDto>, Vec<i64>
     let pos: HashMap<i64, usize> = people.iter().enumerate().map(|(i, p)| (p.id, i)).collect();
     let mut stmt = conn.prepare(
       "SELECT DISTINCT f.person_id, f.photo_id FROM faces f JOIN photos p ON p.id = f.photo_id
-       WHERE f.state = 1 ORDER BY f.person_id, COALESCE(p.taken, p.mtime), p.name",
+       WHERE f.state = 1 ORDER BY f.person_id, COALESCE(p.taken, p.mtime) DESC, p.name DESC",
     )?;
     for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?.flatten() {
       if let Some(&i) = pos.get(&row.0) {

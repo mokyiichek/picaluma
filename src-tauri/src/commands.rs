@@ -255,13 +255,13 @@ fn build_snapshot(conn: &rusqlite::Connection) -> rusqlite::Result<Snapshot> {
 
   let mut total = 0i64;
   for (f, mut list) in folders.iter_mut().zip(entries) {
-    // Sort Folder By: name (ignoring case), size or modified (largest/newest first), else date
-    // taken; ties go by date, then name.
+    // The standard order everywhere (src/sorting.ts): dates newest first, sizes biggest first,
+    // names A to Z. Ties go by date, then name.
     match f.sort.as_str() {
       "name" => list.sort_by_cached_key(|e| (e.name.to_ascii_lowercase(), e.date, e.name.clone())),
-      "size" => list.sort_by(|a, b| b.size.cmp(&a.size).then(a.date.cmp(&b.date)).then_with(|| a.name.cmp(&b.name))),
-      "modified" => list.sort_by(|a, b| b.mtime.cmp(&a.mtime).then(a.date.cmp(&b.date)).then_with(|| a.name.cmp(&b.name))),
-      _ => list.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.name.cmp(&b.name))),
+      "size" => list.sort_by(|a, b| b.size.cmp(&a.size).then(b.date.cmp(&a.date)).then_with(|| b.name.cmp(&a.name))),
+      "modified" => list.sort_by(|a, b| b.mtime.cmp(&a.mtime).then(b.date.cmp(&a.date)).then_with(|| b.name.cmp(&a.name))),
+      _ => list.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| b.name.cmp(&a.name))),
     }
     for e in &list {
       f.stamp = f.stamp.wrapping_mul(31).wrapping_add((e.id as u32) ^ (e.mtime as u32).rotate_left(13));
@@ -308,7 +308,7 @@ fn load_albums(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<AlbumDto>> {
        CASE WHEN a.sort = 'name' THEN p.name END COLLATE NOCASE,
        CASE WHEN a.sort = 'size' THEN p.size END DESC,
        CASE WHEN a.sort = 'modified' THEN p.mtime END DESC,
-       CASE WHEN a.sort = 'date' THEN COALESCE(p.taken, p.mtime) END,
+       CASE WHEN a.sort = 'date' THEN COALESCE(p.taken, p.mtime) END DESC,
        ap.pos",
   )?;
   let mut rows = stmt.query([])?;

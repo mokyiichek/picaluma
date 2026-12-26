@@ -229,6 +229,9 @@ uploaded. Not copied: contact sync with Google, web album face sync, movies from
   Name, Date (date picker + *Automatic date*), Music (*Use music for Slideshow and Movie
   presentation* + Browse…), Place taken (optional), Description (optional), OK / Cancel. ✅
 - Folder right-click › **Sort Folder By ▸ Name · Date · Size · Reverse order**. ✅
+  Picaluma differs on purpose: Picasa shows a folder's pictures oldest first but the folders newest
+  first. Here one rule holds everywhere (`src/sorting.ts`): dates newest first, names A to Z, sizes
+  biggest first; the menus name the direction instead of "Reverse".
 - Toolbar ▾: Sort by Date · Sort by Recent Changes · Sort by Size · Sort by Name · Reverse sort ·
   Sort People by Name · Sort People by Amount · Sort People by Top 10 · Shortcuts ▸ · Show
   Thumbnails in Library · Simplified Tree View. ✅ (except the last three)

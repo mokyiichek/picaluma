@@ -768,6 +768,12 @@ body,
   flex-wrap: wrap;
   gap: 8px;
 }
+.m-sheet .m-ways {
+  margin-top: 8px;
+}
+.m-app .m-sheet .m-ways button {
+  flex: 1;
+}
 .m-app .m-sheet div button {
   height: 40px;
   padding: 0 14px;
