@@ -54,7 +54,7 @@ export const isProjectId = (id: number) => id <= PROJECT_BASE;
 
 export type FolderSort = "updated" | "created" | "name" | "size";
 
-interface State {
+export interface State {
   snapshot: Snapshot | null;
   folderById: Map<number, Folder>;
   folderOfPhoto: Map<number, number>;
@@ -1001,7 +1001,7 @@ export function comparePaths(a: string, b: string): number {
 let sortCache: { key: unknown[]; value: Folder[] } | null = null;
 
 /** Folder order for the tree and grid. The snapshot arrives newest-updated first. */
-function sortFolders(folders: Folder[], view: "flat" | "tree", sort: FolderSort, reverse: boolean): Folder[] {
+export function sortFolders(folders: Folder[], view: "flat" | "tree", sort: FolderSort, reverse: boolean): Folder[] {
   const key = [folders, view, sort, reverse];
   if (sortCache && sortCache.key.every((k, i) => k === key[i])) return sortCache.value;
   let out = folders;

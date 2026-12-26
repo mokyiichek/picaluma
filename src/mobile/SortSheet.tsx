@@ -1,33 +1,32 @@
 import { api } from "../api";
-import { selectAlbum, useStore } from "../store";
+import { useStore } from "../store";
 import { directions } from "../sorting";
 
 type Choice = [label: string, on: boolean, pick: () => void, disabled?: boolean];
 
 /** The desktop's folder order and Folder › Sort Folder By, in one sheet. Both are remembered:
- *  the folder order on this phone, the pictures' order with their folder. */
-export default function SortSheet({ onClose }: { onClose: () => void }) {
+ *  the folder order on this phone, the pictures' order with their folder or album (`here`, an
+ *  album's number is negative). */
+export default function SortSheet({ folders, here, onClose }: { folders: boolean; here: number | null; onClose: () => void }) {
   const sort = useStore((s) => s.folderSort);
   const reverse = useStore((s) => s.sortReverse);
-  const album = useStore(selectAlbum);
-  const folder = useStore((s) => (s.currentFolderId != null ? s.folderById.get(s.currentFolderId) : undefined));
+  const album = useStore((s) => (here != null && here < 0 ? s.snapshot?.albums.find((a) => a.id === -here) : undefined));
+  const folder = useStore((s) => (here != null && here > 0 ? s.folderById.get(here) : undefined));
   // The phone's photo library doesn't tell file sizes; Dropbox does.
   const sizes = useStore((s) => !!s.snapshot?.folders.some((f) => f.bytes > 0));
   const setSort = useStore.getState().setFolderSort;
 
-  const folders: Choice[] = [
+  const byFolder: Choice[] = [
     ["Date", sort === "created", () => setSort("created", false)],
     ["Recent Changes", sort === "updated", () => setSort("updated", false)],
     ["Name", sort === "name", () => setSort("name", false)],
     ["Size", sort === "size", () => setSort("size", false), !sizes],
   ];
 
-  const here = album ?? folder;
-  const by = here?.sort ?? "";
-  const back = !!here?.reverse;
-  const apply = (sort: string, rev: boolean) =>
-    here && api.setSort(album ? -album.id : here.id, sort, rev).then(() => useStore.getState().loadSnapshot());
-  const pictures: Choice[] = [
+  const one = album ?? folder;
+  const by = one?.sort ?? "";
+  const apply = (sort: string, rev: boolean) => here != null && api.setSort(here, sort, rev).then(() => useStore.getState().loadSnapshot());
+  const byPicture: Choice[] = [
     ...(album ? ([["Order Added", by === "", () => apply("", false)]] as Choice[]) : []),
     ["Date", by === (album ? "date" : ""), () => apply(album ? "date" : "", false)],
     ["Recent Changes", by === "modified", () => apply("modified", false)],
@@ -46,18 +45,19 @@ export default function SortSheet({ onClose }: { onClose: () => void }) {
   return (
     <div className="m-sheetwrap" onClick={onClose}>
       <div className="m-sheet" onClick={(e) => e.stopPropagation()}>
-        {!album && (
+        <i className="m-grip" />
+        {folders && (
           <>
             <h3>Sort Folders By</h3>
-            <div>{folders.map(row)}</div>
+            <div className="m-choices">{byFolder.map(row)}</div>
             <div className="m-ways">{ways(sort, reverse, (r) => setSort(sort, r)).map(row)}</div>
           </>
         )}
-        {here && (
+        {one && (
           <>
-            <h3>Sort Pictures in {here.name} By</h3>
-            <div>{pictures.map(row)}</div>
-            <div className="m-ways">{ways(album && by === "" ? "added" : by, back, (r) => apply(by, r)).map(row)}</div>
+            <h3>Sort Pictures in {one.name} By</h3>
+            <div className="m-choices">{byPicture.map(row)}</div>
+            <div className="m-ways">{ways(album && by === "" ? "added" : by, !!one.reverse, (r) => apply(by, r)).map(row)}</div>
           </>
         )}
         <button className="m-button" onClick={onClose}>

@@ -15,5 +15,8 @@ const show = (Root: React.ComponentType) =>
   );
 
 // The phone layout loads only on phones and tablets.
-if (isPhone) import("./mobile/MobileApp").then((m) => show(m.default));
-else show(App);
+if (isPhone) {
+  // No white flash before the phone styles arrive.
+  if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.style.setProperty("--chrome", "#000");
+  import("./mobile/MobileApp").then((m) => show(m.default));
+} else show(App);

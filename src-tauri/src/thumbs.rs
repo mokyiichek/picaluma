@@ -14,7 +14,11 @@ use crate::sysimg;
 use crate::AppState;
 
 /// Longest edge of cached thumbnails. Large enough for the biggest grid slider setting.
+#[cfg(not(mobile))]
 const THUMB_EDGE: u32 = 360;
+/// Phones cut thumbnails square and have three pixels to the point.
+#[cfg(mobile)]
+const THUMB_EDGE: u32 = 512;
 const THUMB_QUALITY: u8 = 85;
 
 struct PhotoRef {

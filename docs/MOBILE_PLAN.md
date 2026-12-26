@@ -22,7 +22,7 @@ src-tauri/src/remote.rs      Shared: paths, writing listings to the library, thu
 src-tauri/src/phone_ios.rs   iPhone photo library (PhotoKit)
 src-tauri/src/dropbox.rs     Dropbox: sign-in, listing, batched thumbnails
 src-tauri/gen/apple          Xcode project
-src/mobile/                  Phone layout: header, folder drawer, grid, viewer, tray
+src/mobile/                  Phone layout: tabs, grid, viewer, sheets
 ```
 
 ## Speed
@@ -32,9 +32,23 @@ src/mobile/                  Phone layout: header, folder drawer, grid, viewer, 
 - Newest request first: what is on screen loads before what was scrolled past.
 - The folder list, search and grid work offline from the library; only bytes need the network.
 
+## The phone's own look
+
+The desktop keeps Picasa's layout; the phone doesn't copy it. Pictures fill the screen as squares,
+bars are see-through, and there is a light and a dark look (`mobile.css`, `--m-…`).
+
+- Tabs: Photos (every folder in one grid), Folders, Albums (with Starred, Movies, Places), Search.
+- `nav.ts` holds what is open. A `Source` says what a grid shows; `Seq` is its pictures as one row,
+  which the viewer swipes through, from one month into the next.
+- `PhotoGrid.tsx` lays out per folder, not per picture, so 560,000 pictures cost nothing to resize.
+- Pinching draws the rows at the next size down, enlarged, so the screen stays full and the picture
+  between the fingers stays there; passing a size fades a copy of the old rows. Letting go glides
+  to the nearest of 2, 3, 4, 6 or 9 across.
+- In the viewer the next picture is current as soon as the finger lifts, so quick swipes don't wait.
+
 ## Steps
 
-1. iPhone: builds and runs, phone photos, folder drawer, grid, viewer, search, stars, albums.
+1. iPhone: builds and runs, phone photos, folders, grid, viewer, search, stars, albums.
 2. iPhone: Dropbox sign-in, choosing folders, browsing.
 3. TestFlight, then the App Store.
 4. iPhone: basic edits (the desktop's effects), captions, sharing, iPad layout.

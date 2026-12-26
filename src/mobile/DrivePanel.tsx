@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { confirmAsk } from "../dialogs";
-import { BackIcon, FolderIcon } from "../components/Icons";
+import { BackGlyph, CloudGlyph, FoldersGlyph } from "./icons";
 import { DriveFolder, DriveStatus, sources } from "./sources";
 
 /** Online drives: sign in to Dropbox and choose the folders Picaluma shows (its Folder Manager). */
@@ -55,10 +55,10 @@ export default function DrivePanel({ onClose }: { onClose: () => void }) {
   return (
     <div className="m-panel">
       <div className="m-ptop">
-        <button className="m-icon" onClick={() => (trail.length > 1 ? setTrail(trail.slice(0, -1)) : onClose())} aria-label="Back">
-          <BackIcon size={24} />
+        <button className="m-round" onClick={() => (trail.length > 1 ? setTrail(trail.slice(0, -1)) : onClose())} aria-label="Back">
+          <BackGlyph size={24} />
         </button>
-        <b>{signedIn ? here.name : "Online drives"}</b>
+        <b>{signedIn ? here.name : "Online Drives"}</b>
         <button className="m-link" onClick={onClose}>
           Done
         </button>
@@ -66,16 +66,17 @@ export default function DrivePanel({ onClose }: { onClose: () => void }) {
       {problem && <p className="m-problem">{problem}</p>}
       {status && !signedIn && (
         <div className="m-welcome">
+          <CloudGlyph size={64} className="m-hero" />
           <p>See your Dropbox pictures in Picaluma. It can only look: nothing in your Dropbox is changed.</p>
           <button className="m-button" disabled={!status.available} onClick={() => sources.driveSignIn().then(openUrl).catch((e) => setProblem(String(e)))}>
-            Sign in to Dropbox
+            Sign In to Dropbox
           </button>
-          {!status.available && <p className="m-soft">Coming soon</p>}
+          {!status.available && <p className="m-soft">Coming Soon</p>}
           <button className="m-button" disabled>
-            Google Drive (coming soon)
+            Google Drive (Coming Soon)
           </button>
           <button className="m-button" disabled>
-            OneDrive (coming soon)
+            OneDrive (Coming Soon)
           </button>
         </div>
       )}
@@ -86,7 +87,7 @@ export default function DrivePanel({ onClose }: { onClose: () => void }) {
             {trail.length === 1 && (
               <div className="m-dir">
                 <span>
-                  <FolderIcon size={20} /> All of Dropbox
+                  <FoldersGlyph size={20} /> All of Dropbox
                 </span>
                 {tick({ path: "", name: "Dropbox" })}
               </div>
@@ -95,7 +96,7 @@ export default function DrivePanel({ onClose }: { onClose: () => void }) {
             {dirs?.map((d) => (
               <div className="m-dir" key={d.path}>
                 <button onClick={() => setTrail([...trail, d])}>
-                  <FolderIcon size={20} /> {d.name}
+                  <FoldersGlyph size={20} /> {d.name}
                 </button>
                 {tick(d)}
               </div>
@@ -107,10 +108,10 @@ export default function DrivePanel({ onClose }: { onClose: () => void }) {
             <button
               className="m-link"
               onClick={async () => {
-                if (await confirmAsk("Its pictures leave Picaluma, with their stars and albums. Nothing changes in Dropbox.", { title: "Sign out of Dropbox", ok: "Sign out" })) run(sources.driveSignOut());
+                if (await confirmAsk("Its pictures leave Picaluma, with their stars and albums. Nothing changes in Dropbox.", { title: "Sign Out of Dropbox", ok: "Sign Out" })) run(sources.driveSignOut());
               }}
             >
-              Sign out
+              Sign Out
             </button>
           </div>
         </>

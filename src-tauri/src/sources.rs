@@ -291,6 +291,12 @@ pub fn picture(dir: &Path, path: &str, mtime: i64, zoom: bool) -> Result<Vec<u8>
 
 /// The oldest fetched pictures and thumbnails go when they take up too much of the phone.
 pub fn tidy(dir: &Path) {
+  // Thumbnails from before they were 512 pixels are made again.
+  let mark = dir.join("size-512");
+  if !mark.exists() {
+    tidy_folder(dir, 0);
+    let _ = std::fs::write(&mark, "");
+  }
   tidy_folder(&dir.join("online"), KEEP_PICTURES);
   tidy_folder(dir, KEEP_THUMBS);
 }
